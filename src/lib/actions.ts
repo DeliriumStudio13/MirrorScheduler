@@ -1,8 +1,8 @@
 'use server';
 
-import { collection, doc, getDoc, getDocs, writeBatch } from 'firebase/firestore';
+import { collection, doc, getDocs, writeBatch } from 'firebase/firestore';
 import { initializeFirebase } from '@/firebase/init';
-import { Machine, Personnel, Schedule } from './types';
+import { Machine, Personnel } from './types';
 
 // Seed Data
 const MACHINES: Omit<Machine, 'id'>[] = [
@@ -37,32 +37,5 @@ export async function seedDatabase() {
         });
         await batch.commit();
         console.log('Database seeded successfully.');
-    }
-}
-
-export async function getMachines(): Promise<Machine[]> {
-    const { firestore } = initializeFirebase();
-    const machinesRef = collection(firestore, 'machines');
-    const snapshot = await getDocs(machinesRef);
-    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Machine));
-}
-
-export async function getPersonnel(): Promise<Personnel[]> {
-    const { firestore } = initializeFirebase();
-    const personnelRef = collection(firestore, 'personnel');
-    const snapshot = await getDocs(personnelRef);
-    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Personnel));
-}
-
-export async function getSchedule(weekId?: string): Promise<Schedule | null> {
-    const { firestore } = initializeFirebase();
-    const id = weekId || `week-${new Date().getFullYear()}-${new Date().getWeek()}`;
-    const scheduleRef = doc(firestore, 'schedules', id);
-    const docSnap = await getDoc(scheduleRef);
-
-    if (docSnap.exists()) {
-        return { id: docSnap.id, ...docSnap.data() } as Schedule;
-    } else {
-        return { id, assignments: {} };
     }
 }

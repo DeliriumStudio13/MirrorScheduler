@@ -1,53 +1,57 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import { useUser } from '@/firebase';
-import { getMachines, getPersonnel, getSchedule, seedDatabase } from '@/lib/actions';
+import { useUser, useFirestore, useCollection, useDoc, useMemoFirebase } from '@/firebase';
+import { collection, doc } from 'firebase/firestore';
+import { seedDatabase } from '@/lib/actions';
 import type { Machine, Personnel, Schedule } from '@/lib/types';
 import Scheduler from '@/components/scheduler';
 import { Loader2 } from 'lucide-react';
 import AppHeader from '@/components/header';
+import { getWeekNumber } from '@/lib/utils';
 
 export default function Home() {
-  const { user, isUserLoading: loading } = useUser();
+  const { user, isUserLoading } = useUser();
   const router = useRouter();
-  const [data, setData] = useState<{
-    machines: Machine[];
-    personnel: Personnel[];
-    schedule: Schedule | null;
-  } | null>(null);
-  const [isLoadingData, setIsLoadingData] = useState(true);
+  const firestore = useFirestore();
 
+  // Seed database once
+  const [isSeeding, setIsSeeding] = useState(true);
   useEffect(() => {
-    if (!loading && !user) {
-      router.push('/login');
+    if (user) {
+        seedDatabase().finally(() => setIsSeeding(false));
     }
-  }, [user, loading, router]);
-
-  useEffect(() => {
-    async function fetchData() {
-      if (user) {
-        try {
-          setIsLoadingData(true);
-          await seedDatabase();
-          const [machines, personnel, schedule] = await Promise.all([
-            getMachines(),
-            getPersonnel(),
-            getSchedule(),
-          ]);
-          setData({ machines, personnel, schedule });
-        } catch (error) {
-          console.error("Failed to fetch data:", error);
-        } finally {
-          setIsLoadingData(false);
-        }
-      }
-    }
-    fetchData();
   }, [user]);
 
-  if (loading || isLoadingData || !user || !data) {
+  const machinesQuery = useMemoFirebase(() => {
+      if (!firestore) return null;
+      return collection(firestore, 'machines');
+  }, [firestore]);
+  const { data: machines, isLoading: isLoadingMachines } = useCollection<Machine>(machinesQuery);
+
+  const personnelQuery = useMemoFirebase(() => {
+      if (!firestore) return null;
+      return collection(firestore, 'personnel');
+  }, [firestore]);
+  const { data: personnel, isLoading: isLoadingPersonnel } = useCollection<Personnel>(personnelQuery);
+
+  const scheduleId = useMemo(() => `week-${new Date().getFullYear()}-${getWeekNumber(new Date())}`, []);
+  const scheduleDocRef = useMemoFirebase(() => {
+      if (!firestore) return null;
+      return doc(firestore, 'schedules', scheduleId);
+  }, [firestore, scheduleId]);
+  const { data: schedule, isLoading: isLoadingSchedule } = useDoc<Schedule>(scheduleDocRef);
+
+  useEffect(() => {
+    if (!isUserLoading && !user) {
+      router.push('/login');
+    }
+  }, [user, isUserLoading, router]);
+
+  const isLoading = isUserLoading || isLoadingMachines || isLoadingPersonnel || isLoadingSchedule || isSeeding;
+
+  if (isLoading || !user || !machines || !personnel) {
     return (
       <div className="flex h-screen w-full flex-col">
         <AppHeader />
@@ -58,12 +62,15 @@ export default function Home() {
     );
   }
 
+  // The schedule can be null if it doesn't exist yet, create a default one.
+  const initialSchedule = schedule ?? { id: scheduleId, assignments: {} };
+
   return (
     <div className="flex h-screen w-full flex-col">
       <Scheduler
-        initialMachines={data.machines}
-        initialPersonnel={data.personnel}
-        initialSchedule={data.schedule}
+        initialMachines={machines}
+        initialPersonnel={personnel}
+        initialSchedule={initialSchedule}
       />
     </div>
   );

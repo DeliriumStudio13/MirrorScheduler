@@ -17,7 +17,7 @@ const days: Day[] = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
 interface SchedulerProps {
   initialMachines: Machine[];
   initialPersonnel: Personnel[];
-  initialSchedule: Schedule | null;
+  initialSchedule: Schedule;
 }
 
 const skillIcons: { [key: string]: React.ElementType } = {
@@ -31,9 +31,7 @@ const skillIcons: { [key: string]: React.ElementType } = {
 export default function Scheduler({ initialMachines, initialPersonnel, initialSchedule }: SchedulerProps) {
   const [personnel] = useState<Personnel[]>(initialPersonnel);
   const [machines] = useState<Machine[]>(initialMachines);
-  const [schedule, setSchedule] = useState<Schedule>(
-    initialSchedule || { id: `week-${new Date().getFullYear()}-${new Date().getWeek()}`, assignments: {} }
-  );
+  const [schedule, setSchedule] = useState<Schedule>(initialSchedule);
   const [isAutoAssigning, setIsAutoAssigning] = useState(false);
   const { toast } = useToast();
   const firestore = useFirestore();
@@ -152,7 +150,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
     const newAssignments = JSON.parse(JSON.stringify(schedule.assignments));
     const activePersonnel = personnel.filter(p => p.isActive);
 
-    days.forEach(dayIndex => {
+    days.forEach((day, dayIndex) => {
         let availablePersonnelIds = new Set(activePersonnel.map(p => p.id));
 
         // Remove personnel already assigned on this day
@@ -246,12 +244,3 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
     </div>
   );
 }
-
-// Helper to get week number
-Date.prototype.getWeek = function () {
-  const date = new Date(this.getTime());
-  date.setHours(0, 0, 0, 0);
-  date.setDate(date.getDate() + 3 - (date.getDay() + 6) % 7);
-  const week1 = new Date(date.getFullYear(), 0, 4);
-  return 1 + Math.round(((date.getTime() - week1.getTime()) / 86400000 - 3 + (week1.getDay() + 6) % 7) / 7);
-};
