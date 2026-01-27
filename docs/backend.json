@@ -1,0 +1,209 @@
+{
+  "entities": {
+    "Machine": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Machine",
+      "type": "object",
+      "description": "Represents a machine requiring personnel for specific days.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Machine entity."
+        },
+        "name": {
+          "type": "string",
+          "description": "Name of the machine."
+        },
+        "description": {
+          "type": "string",
+          "description": "A more detailed description of the machine and its function."
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "Personnel": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Personnel",
+      "type": "object",
+      "description": "Represents a staff member available for assignment.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Personnel entity."
+        },
+        "name": {
+          "type": "string",
+          "description": "Name of the personnel."
+        },
+        "skills": {
+          "type": "array",
+          "description": "List of skills possessed by the personnel.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Indicates whether the personnel is currently available for assignment."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "skills",
+        "isActive"
+      ]
+    },
+    "Requirement": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Requirement",
+      "type": "object",
+      "description": "Represents the required headcount and skills for a machine on a specific day.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Requirement entity."
+        },
+        "machineId": {
+          "type": "string",
+          "description": "Reference to Machine. (Relationship: Machine 1:N Requirement)"
+        },
+        "day": {
+          "type": "string",
+          "description": "The day for which the requirement is specified (e.g., 'Monday')."
+        },
+        "requiredHeadcount": {
+          "type": "number",
+          "description": "The number of personnel required for the machine on the specified day."
+        },
+        "requiredSkills": {
+          "type": "array",
+          "description": "List of skills required for the machine on the specified day.",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "machineId",
+        "day",
+        "requiredHeadcount",
+        "requiredSkills"
+      ]
+    },
+    "Assignment": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Assignment",
+      "type": "object",
+      "description": "Represents the assignment of personnel to a machine on a specific day.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Assignment entity."
+        },
+        "personnelId": {
+          "type": "string",
+          "description": "Reference to Personnel. (Relationship: Personnel 1:N Assignment)"
+        },
+        "requirementId": {
+          "type": "string",
+          "description": "Reference to Requirement. (Relationship: Requirement 1:N Assignment)"
+        },
+        "machineId": {
+          "type": "string",
+          "description": "Reference to Machine. (Relationship: Machine 1:N Assignment). Denormalized from Requirement for query performance."
+        },
+        "day": {
+          "type": "string",
+          "description": "The day of the assignment. Denormalized from Requirement for query performance."
+        }
+      },
+      "required": [
+        "id",
+        "personnelId",
+        "requirementId",
+        "machineId",
+        "day"
+      ]
+    }
+  },
+  "auth": {
+    "providers": [
+      "password",
+      "anonymous"
+    ]
+  },
+  "firestore": {
+    "structure": [
+      {
+        "path": "/machines/{machineId}",
+        "definition": {
+          "entityName": "Machine",
+          "schema": {
+            "$ref": "#/backend/entities/Machine"
+          },
+          "description": "Stores information about each machine.  No authorization needed for reading.",
+          "params": [
+            {
+              "name": "machineId",
+              "description": "Unique identifier for the machine."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/personnel/{personnelId}",
+        "definition": {
+          "entityName": "Personnel",
+          "schema": {
+            "$ref": "#/backend/entities/Personnel"
+          },
+          "description": "Stores information about each staff member.  No authorization needed for reading.",
+          "params": [
+            {
+              "name": "personnelId",
+              "description": "Unique identifier for the personnel."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/requirements/{requirementId}",
+        "definition": {
+          "entityName": "Requirement",
+          "schema": {
+            "$ref": "#/backend/entities/Requirement"
+          },
+          "description": "Stores the requirements for each machine on a particular day.",
+          "params": [
+            {
+              "name": "requirementId",
+              "description": "Unique identifier for the requirement."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/assignments/{assignmentId}",
+        "definition": {
+          "entityName": "Assignment",
+          "schema": {
+            "$ref": "#/backend/entities/Assignment"
+          },
+          "description": "Stores the assignments of personnel to machines on specific days. Includes denormalized machineId and day for efficient querying.",
+          "params": [
+            {
+              "name": "assignmentId",
+              "description": "Unique identifier for the assignment."
+            }
+          ]
+        }
+      }
+    ],
+    "reasoning": "The Firestore structure is designed to support the StaffPlan application's core features, focusing on security, scalability, and ease of querying.  Authorization Independence is achieved via path-based ownership for user-related data and denormalization of Machine name and description on Requirements.  Segregation is used to keep different data types (machines, personnel, requirements, and assignments) in separate collections with clearly defined security postures. This design will ensure no get() calls will be required in the rules.\n\nThe structure facilitates QAPs (Rules are not Filters) by:\n\n1.  **Machines**: Machines do not require authorization, so it can be queried.\n2.  **Personnel**: Personnel information does not require authorization, so it can be queried.\n3.  **Requirements**: Requirements are denormalized with Machine data, making it easy to query.\n4.  **Assignments**: Assignments are related to personnel but also include denormalized Machine and day data. Thus, filtering can be achieved without complex rules that prevent listing all records."
+  }
+}
