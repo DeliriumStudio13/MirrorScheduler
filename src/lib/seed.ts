@@ -156,9 +156,10 @@ export async function seedDatabase(firestore: Firestore) {
         }
 
     } catch (e) {
-        const path = (e as any)?.permissionError?.request?.path || '/machines';
-        const operation = (e as any)?.permissionError?.request?.method || 'list';
-        const permissionError = new FirestorePermissionError({ path, operation });
+        const permissionError = new FirestorePermissionError({
+            path: 'machines',
+            operation: 'list',
+        });
         errorEmitter.emit('permission-error', permissionError);
         console.error('Error seeding machines/requirements:', e);
     }
