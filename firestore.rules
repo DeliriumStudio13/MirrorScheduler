@@ -1,3 +1,4 @@
+
 /**
  * Core Philosophy: This ruleset is designed for an internal administrative application (StaffPlan).
  * The security model is based on authentication, not individual document ownership. It grants
