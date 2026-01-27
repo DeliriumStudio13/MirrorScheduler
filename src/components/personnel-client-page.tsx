@@ -49,6 +49,7 @@ import { Loader2 } from 'lucide-react';
 const personnelSchema = z.object({
   name: z.string().min(2, { message: 'Name must be at least 2 characters.' }),
   skills: z.array(z.string()).min(1, { message: 'At least one skill is required.' }),
+  shifts: z.coerce.number().min(0, { message: 'Shifts cannot be negative.' }),
   isActive: z.boolean(),
 });
 
@@ -73,6 +74,7 @@ function PersonnelForm({
     defaultValues: person || {
       name: '',
       skills: [],
+      shifts: 5,
       isActive: true,
     },
   });
@@ -150,6 +152,11 @@ function PersonnelForm({
         </div>
         {errors.skills && <p className="text-destructive text-sm">{errors.skills.message}</p>}
       </div>
+       <div>
+        <Label htmlFor="shifts">Weekly Shifts</Label>
+        <Input id="shifts" type="number" {...register('shifts')} />
+        {errors.shifts && <p className="text-destructive text-sm">{errors.shifts.message}</p>}
+      </div>
       <div className="flex items-center space-x-2 pt-2">
         <Controller
           name="isActive"
@@ -204,14 +211,14 @@ export function PersonnelClientPage({ initialPersonnel }: { initialPersonnel: Pe
         toast({ title: 'Success', description: 'Personnel deleted.' });
     };
     
-    const handleStatusChange = (person: Personnel, isActive: boolean) => {
+    const handleFieldChange = (person: Personnel, field: 'isActive' | 'shifts', value: boolean | number) => {
         const docRef = doc(firestore, 'personnel', person.id);
-        const updatedData = { ...person, isActive };
+        const updatedData = { [field]: value };
         setDoc(docRef, updatedData, { merge: true }).catch((serverError) => {
             const permissionError = new FirestorePermissionError({
                 path: docRef.path,
                 operation: 'update',
-                requestResourceData: { isActive },
+                requestResourceData: updatedData,
             });
             errorEmitter.emit('permission-error', permissionError);
         });
@@ -265,6 +272,7 @@ export function PersonnelClientPage({ initialPersonnel }: { initialPersonnel: Pe
                             <TableRow>
                                 <TableHead className="w-[200px]">Name</TableHead>
                                 <TableHead>Skills</TableHead>
+                                <TableHead className="w-[100px]">Shifts</TableHead>
                                 <TableHead className="w-[150px]">Status</TableHead>
                                 <TableHead className="w-[120px] text-right">Actions</TableHead>
                             </TableRow>
@@ -280,11 +288,25 @@ export function PersonnelClientPage({ initialPersonnel }: { initialPersonnel: Pe
                                             ))}
                                         </div>
                                     </TableCell>
+                                     <TableCell>
+                                        <Input
+                                            type="number"
+                                            defaultValue={person.shifts}
+                                            onBlur={(e) => {
+                                                const val = parseInt(e.target.value, 10);
+                                                if (person.shifts !== val && !isNaN(val)) {
+                                                    handleFieldChange(person, 'shifts', val);
+                                                }
+                                            }}
+                                            min={0}
+                                            className="h-8 w-16"
+                                        />
+                                    </TableCell>
                                     <TableCell>
                                         <div className="flex items-center gap-2">
                                             <Switch
                                                 checked={person.isActive}
-                                                onCheckedChange={(checked) => handleStatusChange(person, checked)}
+                                                onCheckedChange={(checked) => handleFieldChange(person, 'isActive', checked)}
                                                 aria-readonly
                                             />
                                             <span className={person.isActive ? '' : 'text-muted-foreground'}>

@@ -10,6 +10,7 @@ export interface Personnel {
   name: string;
   skills: string[];
   isActive: boolean;
+  shifts: number;
   avatarUrl?: string;
 }
 

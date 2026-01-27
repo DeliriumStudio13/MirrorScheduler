@@ -11,7 +11,6 @@ interface WeeklyGridProps {
   schedule: Schedule;
   personnelMap: Record<string, Personnel>;
   skillIcons: { [key: string]: React.ElementType };
-  personnel: Personnel[];
   onDrop: (e: DragEvent<HTMLDivElement>, machineId: string | null, dayIndex: number | null) => void;
   requirementsMap: Record<string, Requirement>;
   onRequirementChange: (requirement: Requirement, newHeadcount: number) => void;
@@ -38,12 +37,12 @@ export default function WeeklyGrid({ machines, days, schedule, personnelMap, ski
     if (schedule && schedule.assignments) {
         Object.entries(schedule.assignments).forEach(([assignmentKey, assignedIds]) => {
             const dayIndex = parseInt(assignmentKey.split('-').pop() || '-1', 10);
+
             if (!isNaN(dayIndex) && dayIndex >= 0 && dayIndex < days.length && Array.isArray(assignedIds)) {
                 totals[dayIndex].assigned += assignedIds.length;
             }
         });
     }
-
     return totals;
   }, [schedule, requirementsMap, days]);
 
@@ -72,6 +71,7 @@ export default function WeeklyGrid({ machines, days, schedule, personnelMap, ski
             <TableRow key={machine.id}>
               <TableCell className="font-medium align-top p-2 space-y-2">
                 <div className="font-bold truncate">{machine.name}</div>
+                 <div className='text-xs text-muted-foreground truncate'>{machine.description}</div>
                 <div className='flex flex-wrap gap-1 mt-1'>
                     {(machine.requiredSkills || []).map(skill => {
                         const Icon = skillIcons[skill] || skillIcons.default;
@@ -88,6 +88,15 @@ export default function WeeklyGrid({ machines, days, schedule, personnelMap, ski
                 const assignmentKey = `${machine.id}-${dayIndex}`;
                 const assignedIds = schedule.assignments[assignmentKey] || [];
                 const requirement = requirementsMap[assignmentKey];
+                const usedShiftsMap = new Map<string, number>();
+                 if (schedule && schedule.assignments) {
+                    Object.values(schedule.assignments).forEach(personnelList => {
+                        personnelList.forEach(id => {
+                        usedShiftsMap.set(id, (usedShiftsMap.get(id) || 0) + 1);
+                        });
+                    });
+                }
+
                 return (
                   <TableCell
                     key={`${machine.id}-${day}`}
@@ -119,6 +128,7 @@ export default function WeeklyGrid({ machines, days, schedule, personnelMap, ski
                           <PersonnelCard
                             key={personId}
                             person={person}
+                            usedShifts={usedShiftsMap.get(personId) || 0}
                             skillIcons={skillIcons}
                             source={{ machineId: machine.id, dayIndex }}
                             size="small"
@@ -136,5 +146,3 @@ export default function WeeklyGrid({ machines, days, schedule, personnelMap, ski
     </div>
   );
 }
-
-    
