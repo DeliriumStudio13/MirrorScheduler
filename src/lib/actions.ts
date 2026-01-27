@@ -1,7 +1,7 @@
 'use server';
 
 import { collection, doc, getDoc, getDocs, writeBatch, setDoc } from 'firebase/firestore';
-import { initializeFirebase } from '@/firebase';
+import { initializeFirebase } from '@/firebase/init';
 import { Machine, Personnel, Schedule } from './types';
 
 // Seed Data
