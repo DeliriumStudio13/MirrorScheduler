@@ -4,12 +4,23 @@ import { useState, useMemo, useCallback, DragEvent, useEffect } from 'react';
 import type { Machine, Personnel, Schedule, Day, Requirement } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
-import { Loader2, Wand2, Wrench, HardHat, CircuitBoard } from 'lucide-react';
+import { Loader2, Wand2, Wrench, HardHat, CircuitBoard, Trash2 } from 'lucide-react';
 import AppHeader from '@/components/header';
 import PersonnelPool from './personnel-pool';
 import WeeklyGrid from './weekly-grid';
 import { useFirestore, errorEmitter, FirestorePermissionError } from '@/firebase';
 import { doc, setDoc } from 'firebase/firestore';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 
 
 const days: Day[] = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
@@ -243,6 +254,31 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
       });
   };
 
+  const handleClearSchedule = async () => {
+    const clearedSchedule = { ...schedule, assignments: {} };
+    const originalSchedule = schedule; // Save for potential revert
+
+    setSchedule(clearedSchedule); // Optimistic UI update
+
+    const scheduleRef = doc(firestore, 'schedules', clearedSchedule.id);
+    const writeData = { id: clearedSchedule.id, assignments: {} };
+
+    setDoc(scheduleRef, writeData, { merge: true })
+      .then(() => {
+        toast({ title: 'Schedule Cleared', description: 'All assignments have been removed.' });
+      })
+      .catch((serverError) => {
+        setSchedule(originalSchedule); // Revert on error
+        const permissionError = new FirestorePermissionError({
+            path: scheduleRef.path,
+            operation: 'update',
+            requestResourceData: writeData,
+        });
+        errorEmitter.emit('permission-error', permissionError);
+      });
+  };
+
+
   if (!personnel || !machines || !requirements) {
     return (
         <div className="flex h-screen w-full flex-col">
@@ -270,14 +306,36 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
               <h1 className="text-3xl font-bold font-headline">Weekly Schedule</h1>
               <p className="text-muted-foreground">Drag & drop personnel to assign them to machines.</p>
             </div>
-            <Button onClick={handleAutoAssign} disabled={isAutoAssigning}>
-              {isAutoAssigning ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              ) : (
-                <Wand2 className="mr-2 h-4 w-4" />
-              )}
-              Auto-Assign
-            </Button>
+            <div className='flex items-center gap-2'>
+              <Button onClick={handleAutoAssign} disabled={isAutoAssigning}>
+                {isAutoAssigning ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <Wand2 className="mr-2 h-4 w-4" />
+                )}
+                Auto-Assign
+              </Button>
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button variant="destructive">
+                      <Trash2 className="mr-2 h-4 w-4" />
+                      Clear Schedule
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            This action cannot be undone. This will remove all personnel from the schedule and return them to the unassigned pool.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction onClick={handleClearSchedule}>Continue</AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            </div>
           </div>
           <WeeklyGrid
             machines={machines}
