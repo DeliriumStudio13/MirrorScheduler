@@ -162,7 +162,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
         return;
       }
 
-      newAssignments[targetKey].push({ personnelId, shiftIndex });
+      newAssignments[targetKey].push({ personnelId: personId, shiftIndex });
     }
 
     const newSchedule = { ...schedule, assignments: newAssignments };
