@@ -80,12 +80,13 @@ function PersonnelForm({
   });
 
   const onSubmit = (data: z.infer<typeof personnelSchema>) => {
-    const personnelData = { ...data, id: person?.id || '' };
-
     if (person) {
       // Update existing personnel
       const docRef = doc(firestore, 'personnel', person.id);
-      personnelData.id = person.id;
+      const personnelData: Personnel = { 
+        ...person,
+        ...data,
+      };
       setDoc(docRef, personnelData, { merge: true }).catch((serverError) => {
           const permissionError = new FirestorePermissionError({
               path: docRef.path,
@@ -99,7 +100,10 @@ function PersonnelForm({
       // Create new personnel
       const collectionRef = collection(firestore, 'personnel');
       const newDocRef = doc(collectionRef); // auto-generate ID
-      personnelData.id = newDocRef.id;
+      const personnelData: Personnel = {
+        ...data,
+        id: newDocRef.id,
+      };
 
       setDoc(newDocRef, personnelData).catch((serverError) => {
           const permissionError = new FirestorePermissionError({
