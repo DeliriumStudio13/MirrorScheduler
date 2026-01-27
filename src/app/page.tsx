@@ -4,7 +4,7 @@ import { useEffect, useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useUser, useFirestore, useCollection, useDoc, useMemoFirebase } from '@/firebase';
 import { collection, doc } from 'firebase/firestore';
-import { seedDatabase } from '@/lib/actions';
+import { seedDatabase } from '@/lib/seed';
 import type { Machine, Personnel, Schedule } from '@/lib/types';
 import Scheduler from '@/components/scheduler';
 import { Loader2 } from 'lucide-react';
@@ -19,10 +19,12 @@ export default function Home() {
   // Seed database once
   const [isSeeding, setIsSeeding] = useState(true);
   useEffect(() => {
-    if (user) {
-        seedDatabase().finally(() => setIsSeeding(false));
+    if (user && firestore) {
+        seedDatabase(firestore).finally(() => setIsSeeding(false));
+    } else if (!isUserLoading && !user) {
+      setIsSeeding(false);
     }
-  }, [user]);
+  }, [user, firestore, isUserLoading]);
 
   const machinesQuery = useMemoFirebase(() => {
       if (!firestore) return null;
