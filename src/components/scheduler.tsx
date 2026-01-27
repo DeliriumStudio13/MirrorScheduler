@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useCallback, DragEvent } from 'react';
+import { useState, useMemo, useCallback, DragEvent, useEffect } from 'react';
 import type { Machine, Personnel, Schedule, Day } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
@@ -29,12 +29,16 @@ const skillIcons: { [key: string]: React.ElementType } = {
 };
 
 export default function Scheduler({ initialMachines, initialPersonnel, initialSchedule }: SchedulerProps) {
-  const [personnel] = useState<Personnel[]>(initialPersonnel);
-  const [machines] = useState<Machine[]>(initialMachines);
+  const personnel = initialPersonnel;
+  const machines = initialMachines;
   const [schedule, setSchedule] = useState<Schedule>(initialSchedule);
   const [isAutoAssigning, setIsAutoAssigning] = useState(false);
   const { toast } = useToast();
   const firestore = useFirestore();
+
+  useEffect(() => {
+    setSchedule(initialSchedule);
+  }, [initialSchedule]);
 
   const personnelMap = useMemo(() => {
     return personnel.reduce((acc, p) => {
@@ -43,26 +47,14 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
     }, {} as Record<string, Personnel>);
   }, [personnel]);
 
-  const assignedPersonnelIds = useMemo(() => {
-    const assignedIds = new Set<string>();
-    Object.values(schedule.assignments).forEach(personnelList => {
-      personnelList.forEach(id => assignedIds.add(id));
-    });
-    return assignedIds;
-  }, [schedule]);
-
   const unassignedPersonnel = useMemo(() => {
-    const dailyAssigned = new Set();
-    Object.entries(schedule.assignments).forEach(([key, pIds]) => {
-      pIds.forEach(pId => dailyAssigned.add(`${pId}-${key.split('-')[1]}`));
-    });
-
-    return personnel.filter(p => {
-        for(let i=0; i<days.length; i++) {
-            if(!dailyAssigned.has(`${p.id}-${i}`)) return true;
-        }
-        return false;
-    }).filter(p => p.isActive);
+    const allAssignedIds = new Set<string>();
+    if (schedule && schedule.assignments) {
+      Object.values(schedule.assignments).forEach(personnelList => {
+        personnelList.forEach(id => allAssignedIds.add(id));
+      });
+    }
+    return personnel.filter(p => p.isActive && !allAssignedIds.has(p.id));
   }, [personnel, schedule]);
 
 
@@ -104,8 +96,8 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
       }
 
       const alreadyAssignedOnDay = Object.entries(newAssignments).some(([key, pIds]) => {
-        const keyDay = key.split('-')[2];
-        return keyDay === String(dayIndex) && pIds.includes(personId);
+        const keyDay = parseInt(key.split('-').pop() || '-1', 10);
+        return keyDay === dayIndex && pIds.includes(personId);
       });
       if (alreadyAssignedOnDay) {
         toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} is already assigned on ${days[dayIndex]}.` });
