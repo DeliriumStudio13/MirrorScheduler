@@ -25,37 +25,46 @@ const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
 export default function WeeklyGrid({ machines, days, schedule, personnelMap, skillIcons, onDrop, requirementsMap, onRequirementChange }: WeeklyGridProps) {
   
   const dailyTotals = useMemo(() => {
+    // Step 1: Initialize an array to hold the totals for each day.
+    // For a 5-day week, `totals` will look like this:
+    // [{ assigned: 0, required: 0 }, { assigned: 0, required: 0 }, ...]
     const totals = Array.from({ length: days.length }, () => ({ assigned: 0, required: 0 }));
 
-    // Calculate required totals from the requirementsMap
+    // Step 2: Calculate the total REQUIRED headcount for each day.
     if (requirementsMap) {
+        // We loop through all the known requirements.
         Object.values(requirementsMap).forEach(req => {
+            // We check if the requirement is valid and for a day we're displaying.
             if (req && typeof req.dayIndex === 'number' && req.dayIndex >= 0 && req.dayIndex < days.length) {
+                // We add the machine's required headcount to that day's total.
+                // e.g., totals[0].required += 2;
                 totals[req.dayIndex].required += req.requiredHeadcount || 0;
             }
         });
     }
 
-    // Calculate assigned totals from the schedule's actual assignments
+    // Step 3: Calculate the total ASSIGNED headcount for each day.
+    // This is where the bug has been hiding.
     if (schedule && schedule.assignments) {
-        for (const assignmentKey in schedule.assignments) {
-            // Ensure the key belongs to the object itself
-            if (Object.prototype.hasOwnProperty.call(schedule.assignments, assignmentKey)) {
-                const assignedIds = schedule.assignments[assignmentKey];
-                const parts = assignmentKey.split('-');
-                const dayIndexStr = parts.pop();
-                
-                if (dayIndexStr) {
-                    const dayIndex = parseInt(dayIndexStr, 10);
-                    // Check if dayIndex is valid and we have an array of assignments
-                    if (!isNaN(dayIndex) && dayIndex >= 0 && dayIndex < days.length && Array.isArray(assignedIds)) {
-                        totals[dayIndex].assigned += assignedIds.length;
-                    }
-                }
+        // Using Object.entries is safer. It only loops over an object's own properties.
+        // If `schedule.assignments` is an empty object `{}`, this loop will NOT run.
+        Object.entries(schedule.assignments).forEach(([assignmentKey, assignedIds]) => {
+            // `assignmentKey` is like "machine-xyz-0", `assignedIds` is like ["person-1", "person-2"]
+            
+            // We get the day index from the key.
+            const dayIndex = parseInt(assignmentKey.split('-').pop() || '-1', 10);
+
+            // We make sure the day is valid and that `assignedIds` is actually an array.
+            if (!isNaN(dayIndex) && dayIndex >= 0 && dayIndex < days.length && Array.isArray(assignedIds)) {
+                // We add the number of assigned people to that day's total.
+                // e.g., totals[0].assigned += 2;
+                totals[dayIndex].assigned += assignedIds.length;
             }
-        }
+        });
     }
 
+    // Step 4: Return the final calculated totals.
+    // On an empty schedule, `totals[0].assigned` will correctly be 0.
     return totals;
   }, [schedule, requirementsMap, days]);
 
