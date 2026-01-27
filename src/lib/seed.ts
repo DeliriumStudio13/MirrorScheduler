@@ -1,7 +1,7 @@
 
 'use client';
 
-import { collection, doc, getDocs, setDoc, Firestore, query, where, writeBatch, getDoc } from 'firebase/firestore';
+import { collection, doc, getDocs, setDoc, Firestore, query, where, writeBatch, getDoc, deleteField } from 'firebase/firestore';
 import { Machine, Personnel, Skill, Requirement } from './types';
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError } from '@/firebase/errors';
@@ -143,7 +143,7 @@ export async function seedDatabase(firestore: Firestore) {
                             console.log(`Migrating requirement for: ${machine.name} on day ${dayIdx}`);
                             batch.update(reqRef, {
                                 requiredHeadcounts: { shift1: reqData.requiredHeadcount, shift2: 0 },
-                                requiredHeadcount: undefined // Or use deleteField()
+                                requiredHeadcount: deleteField()
                             });
                             batchHasWrites = true;
                         }
