@@ -2,16 +2,140 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useUser, useFirestore, useCollection, useMemoFirebase } from '@/firebase';
-import { collection, doc, setDoc } from 'firebase/firestore';
-import type { Machine, Personnel, Schedule, Requirement, AutoAssignProfile } from '@/lib/types';
-import { Loader2, Wand2 } from 'lucide-react';
+import { useUser, useFirestore, useCollection, useMemoFirebase, errorEmitter, FirestorePermissionError } from '@/firebase';
+import { collection, doc, setDoc, deleteDoc } from 'firebase/firestore';
+import type { Machine, Personnel, Schedule, Requirement, AutoAssignProfile, Restriction } from '@/lib/types';
+import { Loader2, Wand2, PlusCircle, Edit, Trash2 } from 'lucide-react';
 import AppHeader from '@/components/header';
 import { getWeekNumber } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { runAutoAssigner } from '@/lib/auto-assigner';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter, DialogClose } from '@/components/ui/dialog';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
+import { useForm, Controller } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import * as z from 'zod';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Textarea } from '@/components/ui/textarea';
+
+const allRestrictions: { id: Restriction, label: string, description: string }[] = [
+    { id: 'no-clopening', label: 'No "Clopening"', description: 'Prevents staff from working a closing shift one day and an opening shift the next.' },
+    { id: 'distribute-shifts-evenly', label: 'Distribute Shifts Evenly', description: 'Attempts to balance the number of shifts assigned to each person.' },
+];
+
+const profileSchema = z.object({
+  name: z.string().min(2, { message: 'Name must be at least 2 characters.' }),
+  description: z.string().optional(),
+  restrictions: z.array(z.string()).optional(),
+});
+
+function ProfileForm({ profile, onClose }: { profile?: AutoAssignProfile, onClose: () => void }) {
+  const firestore = useFirestore();
+  const { toast } = useToast();
+  const { register, handleSubmit, control, formState: { errors } } = useForm<z.infer<typeof profileSchema>>({
+    resolver: zodResolver(profileSchema),
+    defaultValues: profile || {
+      name: '',
+      description: '',
+      restrictions: ['no-clopening'],
+    },
+  });
+
+  const onSubmit = (data: z.infer<typeof profileSchema>) => {
+    let profileData: AutoAssignProfile;
+
+    if (profile) {
+      // Update existing profile
+      const docRef = doc(firestore, 'auto-assign-profiles', profile.id);
+      profileData = { ...profile, ...data, restrictions: (data.restrictions as Restriction[]) || [] };
+      setDoc(docRef, profileData, { merge: true }).catch((serverError) => {
+          const permissionError = new FirestorePermissionError({
+              path: docRef.path,
+              operation: 'update',
+              requestResourceData: profileData,
+          });
+          errorEmitter.emit('permission-error', permissionError);
+      });
+      toast({ title: 'Success', description: 'Profile updated.' });
+    } else {
+      // Create new profile
+      const collectionRef = collection(firestore, 'auto-assign-profiles');
+      const newDocRef = doc(collectionRef); // auto-generate ID
+      profileData = { ...data, id: newDocRef.id, restrictions: (data.restrictions as Restriction[]) || [] };
+
+      setDoc(newDocRef, profileData).catch((serverError) => {
+          const permissionError = new FirestorePermissionError({
+              path: newDocRef.path,
+              operation: 'create',
+              requestResourceData: profileData,
+          });
+          errorEmitter.emit('permission-error', permissionError);
+      });
+
+      toast({ title: 'Success', description: 'Profile added.' });
+    }
+    onClose();
+  };
+
+  return (
+    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+      <div>
+        <Label htmlFor="name">Profile Name</Label>
+        <Input id="name" {...register('name')} />
+        {errors.name && <p className="text-destructive text-sm">{errors.name.message}</p>}
+      </div>
+      <div>
+        <Label htmlFor="description">Description</Label>
+        <Textarea id="description" {...register('description')} />
+      </div>
+      <div>
+        <Label>Restrictions</Label>
+        <div className="space-y-2 mt-2">
+            {allRestrictions.map((restriction) => (
+                <Controller
+                    key={restriction.id}
+                    name="restrictions"
+                    control={control}
+                    render={({ field }) => (
+                        <div className="flex items-start space-x-2 rounded-md border p-3">
+                           <Checkbox
+                                id={restriction.id}
+                                checked={field.value?.includes(restriction.id)}
+                                onCheckedChange={(checked) => {
+                                    const updated = checked
+                                        ? [...(field.value || []), restriction.id]
+                                        : (field.value || []).filter((value) => value !== restriction.id);
+                                    field.onChange(updated);
+                                }}
+                            />
+                            <div className="grid gap-1.5 leading-none">
+                                <label htmlFor={restriction.id} className="font-medium cursor-pointer">
+                                    {restriction.label}
+                                </label>
+                                <p className="text-muted-foreground text-sm">
+                                    {restriction.description}
+                                </p>
+                            </div>
+                        </div>
+                    )}
+                />
+            ))}
+        </div>
+      </div>
+      <DialogFooter className='pt-4'>
+        <DialogClose asChild>
+            <Button type="button" variant="secondary">Cancel</Button>
+        </DialogClose>
+        <Button type="submit">Save Profile</Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
 
 export default function AutoAssignPage() {
   const { user, isUserLoading } = useUser();
@@ -19,38 +143,24 @@ export default function AutoAssignPage() {
   const firestore = useFirestore();
   const { toast } = useToast();
   const [isAssigning, setIsAssigning] = useState<string | null>(null);
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [editingProfile, setEditingProfile] = useState<AutoAssignProfile | undefined>(undefined);
 
   // Data Fetching
-  const machinesQuery = useMemoFirebase(() => {
-    if (!firestore) return null;
-    return collection(firestore, 'machines');
-  }, [firestore]);
+  const machinesQuery = useMemoFirebase(() => collection(firestore, 'machines'), [firestore]);
   const { data: machines, isLoading: isLoadingMachines } = useCollection<Machine>(machinesQuery);
 
-  const personnelQuery = useMemoFirebase(() => {
-    if (!firestore) return null;
-    return collection(firestore, 'personnel');
-  }, [firestore]);
+  const personnelQuery = useMemoFirebase(() => collection(firestore, 'personnel'), [firestore]);
   const { data: personnel, isLoading: isLoadingPersonnel } = useCollection<Personnel>(personnelQuery);
 
-  const requirementsQuery = useMemoFirebase(() => {
-    if (!firestore) return null;
-    return collection(firestore, 'requirements');
-  }, [firestore]);
+  const requirementsQuery = useMemoFirebase(() => collection(firestore, 'requirements'), [firestore]);
   const { data: requirements, isLoading: isLoadingRequirements } = useCollection<Requirement>(requirementsQuery);
   
-  const profilesQuery = useMemoFirebase(() => {
-    if (!firestore) return null;
-    return collection(firestore, 'auto-assign-profiles');
-  }, [firestore]);
+  const profilesQuery = useMemoFirebase(() => collection(firestore, 'auto-assign-profiles'), [firestore]);
   const { data: profiles, isLoading: isLoadingProfiles } = useCollection<AutoAssignProfile>(profilesQuery);
 
-
-  // Redirect if not logged in
   useEffect(() => {
-    if (!isUserLoading && !user) {
-      router.push('/login');
-    }
+    if (!isUserLoading && !user) router.push('/login');
   }, [user, isUserLoading, router]);
 
   const scheduleId = useMemo(() => `week-${new Date().getFullYear()}-${getWeekNumber(new Date())}`, []);
@@ -63,10 +173,7 @@ export default function AutoAssignPage() {
     setIsAssigning(profile.id);
 
     try {
-        // This is a placeholder for the actual algorithmic implementation.
-        // The algorithm will be built in a separate step and will not use AI.
         const newAssignments = runAutoAssigner(personnel, machines, requirements, profile);
-        
         const scheduleRef = doc(firestore, 'schedules', scheduleId);
         await setDoc(scheduleRef, { id: scheduleId, assignments: newAssignments }, { merge: true });
 
@@ -78,16 +185,30 @@ export default function AutoAssignPage() {
 
     } catch (error) {
         console.error("Auto-assignment failed: ", error);
-        toast({
-            variant: 'destructive',
-            title: 'Auto-Assignment Failed',
-            description: 'An unexpected error occurred during the assignment process.',
-        });
+        toast({ variant: 'destructive', title: 'Auto-Assignment Failed', description: 'An unexpected error occurred.' });
     } finally {
         setIsAssigning(null);
     }
   };
 
+  const handleEdit = (profile: AutoAssignProfile) => {
+    setEditingProfile(profile);
+    setIsDialogOpen(true);
+  };
+  
+  const handleDelete = (profileId: string) => {
+    const docRef = doc(firestore, 'auto-assign-profiles', profileId);
+    deleteDoc(docRef).catch((serverError) => {
+        const permissionError = new FirestorePermissionError({ path: docRef.path, operation: 'delete' });
+        errorEmitter.emit('permission-error', permissionError);
+    });
+    toast({ title: 'Success', description: 'Profile deleted.' });
+  };
+
+  const handleDialogClose = () => {
+    setIsDialogOpen(false);
+    setEditingProfile(undefined);
+  };
 
   const isLoading = isUserLoading || isLoadingMachines || isLoadingPersonnel || isLoadingRequirements || isLoadingProfiles;
 
@@ -106,26 +227,70 @@ export default function AutoAssignPage() {
     <div className="flex h-screen w-full flex-col">
       <AppHeader />
       <main className="flex-1 overflow-auto p-4 sm:p-6 lg:p-8">
-        <div className="mb-6">
-            <h1 className="text-3xl font-bold font-headline">Auto-Assign Scheduler</h1>
-            <p className="text-muted-foreground">Select a profile to automatically generate the weekly schedule.</p>
+        <div className="mb-6 flex items-center justify-between">
+            <div>
+              <h1 className="text-3xl font-bold font-headline">Auto-Assign Profiles</h1>
+              <p className="text-muted-foreground">Manage and run profiles to automatically generate the weekly schedule.</p>
+            </div>
+             <Dialog open={isDialogOpen} onOpenChange={(isOpen) => { if (!isOpen) handleDialogClose(); setIsDialogOpen(isOpen); }}>
+                <DialogTrigger asChild>
+                    <Button onClick={() => { setEditingProfile(undefined); setIsDialogOpen(true); }}>
+                        <PlusCircle className="mr-2 h-4 w-4" />
+                        Create Profile
+                    </Button>
+                </DialogTrigger>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>{editingProfile ? 'Edit Profile' : 'Add New Profile'}</DialogTitle>
+                    </DialogHeader>
+                    <ProfileForm profile={editingProfile} onClose={handleDialogClose} />
+                </DialogContent>
+            </Dialog>
         </div>
 
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
             {(profiles || []).map(profile => (
-                 <Card key={profile.id}>
+                 <Card key={profile.id} className="flex flex-col">
                     <CardHeader>
-                        <CardTitle>{profile.name}</CardTitle>
-                        <CardDescription>{profile.description}</CardDescription>
+                        <div className="flex justify-between items-start">
+                            <div>
+                                <CardTitle>{profile.name}</CardTitle>
+                                <CardDescription>{profile.description}</CardDescription>
+                            </div>
+                            <div className="flex items-center">
+                                <Button variant="ghost" size="icon" onClick={() => handleEdit(profile)}>
+                                    <Edit className="h-4 w-4" />
+                                </Button>
+                                <AlertDialog>
+                                    <AlertDialogTrigger asChild>
+                                        <Button variant="ghost" size="icon" className="text-destructive hover:text-destructive">
+                                            <Trash2 className="h-4 w-4" />
+                                        </Button>
+                                    </AlertDialogTrigger>
+                                    <AlertDialogContent>
+                                        <AlertDialogHeader>
+                                            <AlertDialogTitle>Are you sure?</AlertDialogTitle>
+                                            <AlertDialogDescription>
+                                                This will permanently delete the "{profile.name}" profile.
+                                            </AlertDialogDescription>
+                                        </AlertDialogHeader>
+                                        <AlertDialogFooter>
+                                            <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                            <AlertDialogAction onClick={() => handleDelete(profile.id)}>Delete</AlertDialogAction>
+                                        </AlertDialogFooter>
+                                    </AlertDialogContent>
+                                </AlertDialog>
+                            </div>
+                        </div>
                     </CardHeader>
-                    <CardContent>
-                        <h4 className="text-sm font-medium mb-2">Restrictions:</h4>
-                        <ul className="list-disc list-inside text-sm text-muted-foreground">
-                            {(profile.restrictions || []).map(r => <li key={r}>{r}</li>)}
-                            <li>Personnel skills must match machine skills</li>
-                            <li>Shift capacity must be respected</li>
-                            <li>Personnel can only work one shift per day</li>
-                            <li>Weekly shift limits are respected</li>
+                    <CardContent className="flex-grow">
+                        <h4 className="text-sm font-medium mb-2">Active Restrictions:</h4>
+                        <ul className="list-disc list-inside text-sm text-muted-foreground space-y-1">
+                            {(profile.restrictions || []).map(r => <li key={r}>{(allRestrictions.find(i => i.id === r) || {label: r}).label}</li>)}
+                            <li className='!text-gray-400'>Personnel skills must match machine skills</li>
+                            <li className='!text-gray-400'>Shift capacity must be respected</li>
+                            <li className='!text-gray-400'>Personnel can only work one shift per day</li>
+                            <li className='!text-gray-400'>Weekly shift limits are respected</li>
                         </ul>
                     </CardContent>
                     <CardFooter>
@@ -139,7 +304,7 @@ export default function AutoAssignPage() {
                             ) : (
                                 <Wand2 className="mr-2 h-4 w-4" />
                             )}
-                            {isAssigning === profile.id ? 'Assigning...' : 'Run Profile'}
+                            {isAssigning === profile.id ? 'Assigning...' : `Run "${profile.name}"`}
                         </Button>
                     </CardFooter>
                 </Card>

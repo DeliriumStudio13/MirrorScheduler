@@ -232,7 +232,7 @@
           "description": "List of restrictions to apply during auto-assignment.",
           "items": {
             "type": "string",
-            "enum": ["no-clopening"]
+            "enum": ["no-clopening", "distribute-shifts-evenly"]
           }
         }
       },

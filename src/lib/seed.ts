@@ -37,9 +37,14 @@ const SKILLS: Omit<Skill, 'id'>[] = [
 
 const AUTO_ASSIGN_PROFILES: Omit<AutoAssignProfile, 'id'>[] = [
     { 
-        name: 'Standard Profile', 
-        description: 'Standard assignment with no-clopening rule.',
+        name: 'Standard Workload', 
+        description: 'Prioritizes skilled workers, includes "no-clopening" rule.',
         restrictions: ['no-clopening'] 
+    },
+    { 
+        name: 'Balanced Workload', 
+        description: 'Distributes shifts evenly and prevents "clopening".',
+        restrictions: ['no-clopening', 'distribute-shifts-evenly'] 
     },
 ];
 
