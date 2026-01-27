@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 import { onAuthStateChanged, User, signOut as firebaseSignOut } from 'firebase/auth';
-import { auth } from '@/lib/firebase-config';
+import { getFirebaseInstances } from '@/lib/firebase-config';
 
 interface AuthContextType {
   user: User | null;
@@ -21,6 +21,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const { auth } = getFirebaseInstances();
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setUser(user);
       setLoading(false);
@@ -30,6 +31,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, []);
   
   const signOut = async () => {
+    const { auth } = getFirebaseInstances();
     await firebaseSignOut(auth);
     setUser(null);
   };

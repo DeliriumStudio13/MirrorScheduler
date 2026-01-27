@@ -1,7 +1,7 @@
 'use server';
 
 import { collection, doc, getDoc, getDocs, writeBatch, setDoc } from 'firebase/firestore';
-import { db } from './firebase-config';
+import { getFirebaseInstances } from './firebase-config';
 import { Machine, Personnel, Schedule } from './types';
 
 // Seed Data
@@ -21,6 +21,7 @@ const PERSONNEL: Omit<Personnel, 'id'>[] = [
 ];
 
 export async function seedDatabase() {
+    const { db } = getFirebaseInstances();
     const machinesRef = collection(db, 'machines');
     const machinesSnapshot = await getDocs(machinesRef);
     if (machinesSnapshot.empty) {
@@ -40,18 +41,21 @@ export async function seedDatabase() {
 }
 
 export async function getMachines(): Promise<Machine[]> {
+    const { db } = getFirebaseInstances();
     const machinesRef = collection(db, 'machines');
     const snapshot = await getDocs(machinesRef);
     return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Machine));
 }
 
 export async function getPersonnel(): Promise<Personnel[]> {
+    const { db } = getFirebaseInstances();
     const personnelRef = collection(db, 'personnel');
     const snapshot = await getDocs(personnelRef);
     return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Personnel));
 }
 
 export async function getSchedule(weekId?: string): Promise<Schedule | null> {
+    const { db } = getFirebaseInstances();
     const id = weekId || `week-${new Date().getFullYear()}-${new Date().getWeek()}`;
     const scheduleRef = doc(db, 'schedules', id);
     const docSnap = await getDoc(scheduleRef);
@@ -64,11 +68,13 @@ export async function getSchedule(weekId?: string): Promise<Schedule | null> {
 }
 
 export async function updateAssignment(schedule: Schedule) {
+    const { db } = getFirebaseInstances();
     const scheduleRef = doc(db, 'schedules', schedule.id);
     await setDoc(scheduleRef, { assignments: schedule.assignments }, { merge: true });
 }
 
 export async function autoAssign(machines: Machine[], allPersonnel: Personnel[], currentSchedule: Schedule): Promise<Schedule> {
+    const { db } = getFirebaseInstances();
     const days = [0, 1, 2, 3, 4]; // Mon-Fri
     const newAssignments = JSON.parse(JSON.stringify(currentSchedule.assignments));
     const activePersonnel = allPersonnel.filter(p => p.isActive);
