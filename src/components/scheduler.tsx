@@ -136,14 +136,21 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
         return;
       }
 
-      const alreadyAssignedOnDay = Object.entries(newAssignments).some(([key, assignmentsList]) => {
-        const keyDay = parseInt(key.split('-').pop() || '-1', 10);
-        return keyDay === dayIndex && (assignmentsList as Assignment[]).some(a => a.personnelId === personId);
-      });
+      // Check if this person is already working somewhere else on the target day.
+      // This check is skipped if we are moving a person within the same day,
+      // because they have already been removed from their source slot.
+      const isMovingWithinDay = source.machineId !== null && source.dayIndex === dayIndex;
 
-      if (alreadyAssignedOnDay) {
-        toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} is already assigned on ${days[dayIndex]}.` });
-        return;
+      if (!isMovingWithinDay) {
+          const alreadyAssignedOnDay = Object.entries(newAssignments).some(([key, assignmentsList]) => {
+            const keyDay = parseInt(key.split('-').pop() || '-1', 10);
+            return keyDay === dayIndex && (assignmentsList as Assignment[]).some(a => a.personnelId === personId);
+          });
+    
+          if (alreadyAssignedOnDay) {
+            toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} is already assigned on ${days[dayIndex]}.` });
+            return;
+          }
       }
 
       if (isNewAssignment) {
