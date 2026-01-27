@@ -46,11 +46,18 @@ export type Schedule = {
 
 export type Day = 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat' | 'Sun';
 
-export type Restriction = 'no-clopening' | 'distribute-shifts-evenly';
+export type Restriction = 'no-clopening' | 'distribute-shifts-evenly' | 'prefer-crews';
 
 export interface AutoAssignProfile {
   id: string;
   name: string;
   description: string;
   restrictions: Restriction[];
+}
+
+export interface Crew {
+  id: string;
+  name: string;
+  personnelIds: string[];
+  preferredMachineId?: string;
 }

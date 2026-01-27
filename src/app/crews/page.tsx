@@ -1,0 +1,50 @@
+'use client';
+
+import { useCollection, useFirestore, useUser, useMemoFirebase } from '@/firebase';
+import { collection } from 'firebase/firestore';
+import type { Crew, Machine, Personnel } from '@/lib/types';
+import { Loader2 } from 'lucide-react';
+import AppHeader from '@/components/header';
+import { CrewsClientPage } from '@/components/crews-client-page';
+import { useRouter } from 'next/navigation';
+import { useEffect } from 'react';
+
+export default function CrewsPage() {
+  const { user, isUserLoading } = useUser();
+  const firestore = useFirestore();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (!isUserLoading && !user) {
+      router.push('/login');
+    }
+  }, [user, isUserLoading, router]);
+
+  const crewsQuery = useMemoFirebase(() => collection(firestore, 'crews'), [firestore]);
+  const { data: crews, isLoading: isLoadingCrews } = useCollection<Crew>(crewsQuery);
+
+  const personnelQuery = useMemoFirebase(() => collection(firestore, 'personnel'), [firestore]);
+  const { data: personnel, isLoading: isLoadingPersonnel } = useCollection<Personnel>(personnelQuery);
+  
+  const machinesQuery = useMemoFirebase(() => collection(firestore, 'machines'), [firestore]);
+  const { data: machines, isLoading: isLoadingMachines } = useCollection<Machine>(machinesQuery);
+
+  const isLoading = isLoadingCrews || isLoadingPersonnel || isLoadingMachines;
+
+  if (isUserLoading || isLoading || !user) {
+    return (
+      <div className="flex h-screen w-full flex-col">
+        <AppHeader />
+        <div className="flex flex-1 items-center justify-center">
+          <Loader2 className="h-12 w-12 animate-spin text-primary" />
+        </div>
+      </div>
+    );
+  }
+
+  return <CrewsClientPage 
+    initialCrews={crews || []} 
+    allPersonnel={personnel || []} 
+    allMachines={machines || []} 
+    />;
+}

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useUser, useFirestore, useCollection, useMemoFirebase, errorEmitter, FirestorePermissionError } from '@/firebase';
 import { collection, doc, setDoc, deleteDoc } from 'firebase/firestore';
-import type { Machine, Personnel, Schedule, Requirement, AutoAssignProfile, Restriction } from '@/lib/types';
+import type { Machine, Personnel, Schedule, Requirement, AutoAssignProfile, Restriction, Crew } from '@/lib/types';
 import { Loader2, Wand2, PlusCircle, Edit, Trash2 } from 'lucide-react';
 import AppHeader from '@/components/header';
 import { getWeekNumber } from '@/lib/utils';
@@ -25,6 +25,7 @@ import { Textarea } from '@/components/ui/textarea';
 const allRestrictions: { id: Restriction, label: string, description: string }[] = [
     { id: 'no-clopening', label: 'No "Clopening"', description: 'Prevents staff from working a closing shift one day and an opening shift the next.' },
     { id: 'distribute-shifts-evenly', label: 'Distribute Shifts Evenly', description: 'Attempts to balance the number of shifts assigned to each person.' },
+    { id: 'prefer-crews', label: 'Prefer Crews', description: 'Tries to assign members of a crew to the same machine.' },
 ];
 
 const profileSchema = z.object({
@@ -158,6 +159,9 @@ export default function AutoAssignPage() {
   
   const profilesQuery = useMemoFirebase(() => collection(firestore, 'auto-assign-profiles'), [firestore]);
   const { data: profiles, isLoading: isLoadingProfiles } = useCollection<AutoAssignProfile>(profilesQuery);
+  
+  const crewsQuery = useMemoFirebase(() => collection(firestore, 'crews'), [firestore]);
+  const { data: crews, isLoading: isLoadingCrews } = useCollection<Crew>(crewsQuery);
 
   useEffect(() => {
     if (!isUserLoading && !user) router.push('/login');
@@ -166,14 +170,14 @@ export default function AutoAssignPage() {
   const scheduleId = useMemo(() => `week-${new Date().getFullYear()}-${getWeekNumber(new Date())}`, []);
 
   const handleRunAutoAssign = async (profile: AutoAssignProfile) => {
-    if (!personnel || !machines || !requirements || !firestore) {
+    if (!personnel || !machines || !requirements || !firestore || !crews) {
       toast({ variant: 'destructive', title: 'Error', description: 'Required data is not loaded yet.' });
       return;
     }
     setIsAssigning(profile.id);
 
     try {
-        const newAssignments = runAutoAssigner(personnel, machines, requirements, profile);
+        const newAssignments = runAutoAssigner(personnel, machines, requirements, profile, crews);
         const scheduleRef = doc(firestore, 'schedules', scheduleId);
         await setDoc(scheduleRef, { id: scheduleId, assignments: newAssignments }, { merge: true });
 
@@ -210,7 +214,7 @@ export default function AutoAssignPage() {
     setEditingProfile(undefined);
   };
 
-  const isLoading = isUserLoading || isLoadingMachines || isLoadingPersonnel || isLoadingRequirements || isLoadingProfiles;
+  const isLoading = isUserLoading || isLoadingMachines || isLoadingPersonnel || isLoadingRequirements || isLoadingProfiles || isLoadingCrews;
 
   if (isLoading || !user) {
     return (

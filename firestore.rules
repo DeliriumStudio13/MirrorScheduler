@@ -134,5 +134,15 @@ service cloud.firestore {
       allow update: if request.auth != null && isExistingDoc() && isImmutableId();
       allow delete: if request.auth != null && isExistingDoc();
     }
+
+    /**
+     * @description Controls access to crew data.
+     */
+    match /crews/{crewId} {
+      allow get, list: if request.auth != null;
+      allow create: if request.auth != null && isConsistentId(crewId);
+      allow update: if request.auth != null && isExistingDoc() && isImmutableId();
+      allow delete: if request.auth != null && isExistingDoc();
+    }
   }
 }

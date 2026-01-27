@@ -1,10 +1,11 @@
-import type { Personnel, Machine, Requirement, Schedule, AutoAssignProfile } from './types';
+import type { Personnel, Machine, Requirement, Schedule, AutoAssignProfile, Crew } from './types';
 
 export function runAutoAssigner(
     personnel: Personnel[],
     machines: Machine[],
     requirements: Requirement[],
-    profile: AutoAssignProfile
+    profile: AutoAssignProfile,
+    crews: Crew[]
 ): Schedule['assignments'] {
 
     const assignments: Schedule['assignments'] = {};
@@ -19,6 +20,12 @@ export function runAutoAssigner(
 
     const applyNoClopening = profile.restrictions.includes('no-clopening');
     const applyEvenDistribution = profile.restrictions.includes('distribute-shifts-evenly');
+    const applyPreferCrews = profile.restrictions.includes('prefer-crews');
+
+    const crewMap: Record<string, Crew> = {};
+    if (applyPreferCrews) {
+        crews.forEach(c => c.personnelIds.forEach(pId => crewMap[pId] = c));
+    }
 
     for (let dayIndex = 0; dayIndex < 5; dayIndex++) {
         for (const machine of machines) {
@@ -66,6 +73,24 @@ export function runAutoAssigner(
                             return true; // Candidate is valid
                         })
                         .sort((a, b) => {
+                            // Crew preference logic
+                            if (applyPreferCrews) {
+                                const crewA = crewMap[a.id];
+                                const crewB = crewMap[b.id];
+
+                                // Prioritize preferred machine
+                                if (crewA?.preferredMachineId === machine.id && crewB?.preferredMachineId !== machine.id) return -1;
+                                if (crewA?.preferredMachineId !== machine.id && crewB?.preferredMachineId === machine.id) return 1;
+
+                                // Prioritize working with same crew members
+                                const assignmentsInSlot = assignments[assignmentKey]?.filter(as => as.shiftIndex === shiftIndex) || [];
+                                const isCrewAPresent = assignmentsInSlot.some(as => crewA?.personnelIds.includes(as.personnelId));
+                                const isCrewBPresent = assignmentsInSlot.some(as => crewB?.personnelIds.includes(as.personnelId));
+                                if (isCrewAPresent && !isCrewBPresent) return -1;
+                                if (!isCrewAPresent && isCrewBPresent) return 1;
+                            }
+                            
+                            // Even distribution logic
                             if (applyEvenDistribution) {
                                 const shiftsA = personnelShiftsUsed[a.id] || 0;
                                 const shiftsB = personnelShiftsUsed[b.id] || 0;
