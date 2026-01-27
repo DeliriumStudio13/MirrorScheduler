@@ -22,9 +22,13 @@ export default function PersonnelCard({ person, usedShifts, skillIcons, source, 
 
   const remainingShifts = person.shifts - usedShifts;
   const hasShiftsLeft = remainingShifts > 0;
+  const isFromPool = source.machineId === null;
+
+  // A card is draggable if it's already on the board, OR if it's from the pool AND has shifts left.
+  const isDraggable = !isFromPool || hasShiftsLeft;
 
   const handleDragStart = (e: DragEvent<HTMLDivElement>) => {
-    if (!hasShiftsLeft) {
+    if (!isDraggable) {
         e.preventDefault();
         return;
     }
@@ -39,11 +43,11 @@ export default function PersonnelCard({ person, usedShifts, skillIcons, source, 
   if (isSmall) {
     return (
       <div
-        draggable
+        draggable={isDraggable}
         onDragStart={handleDragStart}
         className={cn(
             "flex cursor-move items-center gap-1.5 rounded bg-card p-1 text-card-foreground shadow-sm transition-shadow hover:shadow-md",
-            !hasShiftsLeft && "cursor-not-allowed opacity-60"
+            !isDraggable && "cursor-not-allowed opacity-60"
         )}
       >
         <Avatar className="h-5 w-5 text-xs font-bold">
@@ -57,11 +61,11 @@ export default function PersonnelCard({ person, usedShifts, skillIcons, source, 
 
   return (
     <Card
-      draggable={hasShiftsLeft}
+      draggable={isDraggable}
       onDragStart={handleDragStart}
       className={cn(
         "transition-shadow hover:shadow-lg bg-secondary",
-        hasShiftsLeft ? "cursor-move" : "cursor-not-allowed opacity-60"
+        isDraggable ? "cursor-move" : "cursor-not-allowed opacity-60"
         )}
     >
       <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 p-2">
