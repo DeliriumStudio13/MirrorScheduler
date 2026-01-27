@@ -23,20 +23,24 @@ export default function WeeklyGrid({ machines, days, schedule, personnelMap, ski
     const totalRequiredHeadcount = machines.reduce((sum, machine) => sum + machine.headcount, 0);
 
     const getAssignedCountForDay = (dayIndex: number) => {
+        if (!schedule?.assignments) {
+            return 0;
+        }
+
+        const assignmentEntries = Object.entries(schedule.assignments);
+        
         let assignedCount = 0;
-        if (schedule && schedule.assignments) {
-            for (const key in schedule.assignments) {
-                // Ensure we are iterating over own properties of the object
-                if (Object.prototype.hasOwnProperty.call(schedule.assignments, key)) {
-                    const parts = key.split('-');
-                    const day = parseInt(parts[parts.length - 1], 10);
-                    if (day === dayIndex) {
-                        const personnelList = schedule.assignments[key];
-                        if (Array.isArray(personnelList)) {
-                            assignedCount += personnelList.length;
-                        }
-                    }
-                }
+        for (const [key, personnelIds] of assignmentEntries) {
+            // A valid key is "machineId-dayIndex"
+            const keyParts = key.split('-');
+            if (keyParts.length < 2) {
+                continue; // Malformed key, skip
+            }
+
+            const day = parseInt(keyParts[keyParts.length - 1], 10);
+
+            if (day === dayIndex && Array.isArray(personnelIds)) {
+                assignedCount += personnelIds.length;
             }
         }
         return assignedCount;
