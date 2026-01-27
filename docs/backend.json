@@ -17,11 +17,19 @@
         "description": {
           "type": "string",
           "description": "A more detailed description of the machine and its function."
+        },
+        "requiredSkills": {
+          "type": "array",
+          "description": "List of skills required to operate this machine.",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
         "id",
-        "name"
+        "name",
+        "requiredSkills"
       ]
     },
     "Personnel": {
@@ -61,7 +69,7 @@
       "$schema": "http://json-schema.org/draft-07/schema#",
       "title": "Requirement",
       "type": "object",
-      "description": "Represents the required headcount and skills for a machine on a specific day.",
+      "description": "Represents the required headcount for a machine on a specific day.",
       "properties": {
         "id": {
           "type": "string",
@@ -78,21 +86,13 @@
         "requiredHeadcount": {
           "type": "number",
           "description": "The number of personnel required for the machine on the specified day."
-        },
-        "requiredSkills": {
-          "type": "array",
-          "description": "List of skills required for the machine on the specified day.",
-          "items": {
-            "type": "string"
-          }
         }
       },
       "required": [
         "id",
         "machineId",
         "dayIndex",
-        "requiredHeadcount",
-        "requiredSkills"
+        "requiredHeadcount"
       ]
     },
     "Assignment": {
@@ -279,3 +279,5 @@
     "reasoning": "The Firestore structure is designed to support the StaffPlan application's core features, focusing on security, scalability, and ease of querying.  Authorization Independence is achieved via path-based ownership for user-related data and denormalization of Machine name and description on Requirements.  Segregation is used to keep different data types (machines, personnel, requirements, and assignments) in separate collections with clearly defined security postures. This design will ensure no get() calls will be required in the rules.\n\nThe structure facilitates QAPs (Rules are not Filters) by:\n\n1.  **Machines**: Machines do not require authorization, so it can be queried.\n2.  **Personnel**: Personnel information does not require authorization, so it can be queried.\n3.  **Requirements**: Requirements are denormalized with Machine data, making it easy to query.\n4.  **Assignments**: Assignments are related to personnel but also include denormalized Machine and day data. Thus, filtering can be achieved without complex rules that prevent listing all records."
   }
 }
+
+    

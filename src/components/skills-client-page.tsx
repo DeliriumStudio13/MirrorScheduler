@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { PlusCircle, Edit, Trash2 } from 'lucide-react';
-import type { Personnel, Skill, Requirement } from '@/lib/types';
+import type { Personnel, Skill, Requirement, Machine } from '@/lib/types';
 import AppHeader from '@/components/header';
 import { Button } from '@/components/ui/button';
 import {
@@ -74,13 +74,13 @@ function SkillForm({
     const oldName = skill.name;
     const batch = writeBatch(firestore);
 
-    // 2. Update requirements
-    const requirementsRef = collection(firestore, 'requirements');
-    const requirementsSnap = await getDocs(requirementsRef);
-    requirementsSnap.forEach(docSnap => {
-      const requirement = docSnap.data() as Requirement;
-      if (requirement.requiredSkills?.includes(oldName)) {
-        const newSkills = requirement.requiredSkills.map(s => s === oldName ? newName : s);
+    // 2. Update machines
+    const machinesRef = collection(firestore, 'machines');
+    const machinesSnap = await getDocs(machinesRef);
+    machinesSnap.forEach(docSnap => {
+      const machine = docSnap.data() as Machine;
+      if (machine.requiredSkills?.includes(oldName)) {
+        const newSkills = machine.requiredSkills.map(s => s === oldName ? newName : s);
         batch.update(docSnap.ref, { requiredSkills: newSkills });
       }
     });
@@ -186,13 +186,13 @@ export function SkillsClientPage({ initialSkills }: { initialSkills: Skill[] }) 
         try {
             const batch = writeBatch(firestore);
 
-            // Delete from requirements
-            const requirementsRef = collection(firestore, 'requirements');
-            const requirementsSnap = await getDocs(requirementsRef);
-            requirementsSnap.forEach(docSnap => {
-                const requirement = docSnap.data() as Requirement;
-                if (requirement.requiredSkills?.includes(skill.name)) {
-                    const newSkills = requirement.requiredSkills.filter(s => s !== skill.name);
+            // Delete from machines
+            const machinesRef = collection(firestore, 'machines');
+            const machinesSnap = await getDocs(machinesRef);
+            machinesSnap.forEach(docSnap => {
+                const machine = docSnap.data() as Machine;
+                if (machine.requiredSkills?.includes(skill.name)) {
+                    const newSkills = machine.requiredSkills.filter(s => s !== skill.name);
                     batch.update(docSnap.ref, { requiredSkills: newSkills });
                 }
             });
@@ -303,3 +303,5 @@ export function SkillsClientPage({ initialSkills }: { initialSkills: Skill[] }) 
         </div>
     );
 }
+
+    

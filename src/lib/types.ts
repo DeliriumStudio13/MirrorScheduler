@@ -2,6 +2,7 @@ export interface Machine {
   id: string;
   name: string;
   description?: string;
+  requiredSkills: string[];
 }
 
 export interface Personnel {
@@ -22,7 +23,6 @@ export interface Requirement {
   machineId: string;
   dayIndex: number;
   requiredHeadcount: number;
-  requiredSkills: string[];
 }
 
 export type Schedule = {
@@ -33,3 +33,5 @@ export type Schedule = {
 };
 
 export type Day = 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat' | 'Sun';
+
+    

@@ -1,8 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { PlusCircle, Edit, Trash2 } from 'lucide-react';
-import type { Machine, Requirement } from '@/lib/types';
+import { PlusCircle, Edit, Trash2, Loader2 } from 'lucide-react';
+import type { Machine, Requirement, Schedule, Skill } from '@/lib/types';
 import AppHeader from '@/components/header';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,12 +22,12 @@ import {
   DialogFooter,
   DialogClose,
 } from '@/components/ui/dialog';
-import { useForm } from 'react-hook-form';
+import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { useFirestore, errorEmitter, FirestorePermissionError } from '@/firebase';
+import { useFirestore, errorEmitter, FirestorePermissionError, useCollection, useMemoFirebase } from '@/firebase';
 import { doc, setDoc, deleteDoc, collection, writeBatch, query, where, getDocs } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import {
@@ -41,17 +41,23 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
+import { getWeekNumber } from '@/lib/utils';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Badge } from '@/components/ui/badge';
 
 const machineSchema = z.object({
   name: z.string().min(2, { message: 'Name must be at least 2 characters.' }),
   description: z.string().optional(),
+  requiredSkills: z.array(z.string()).optional(),
 });
 
 function MachineForm({
   machine,
+  skills,
   onClose,
 }: {
   machine?: Machine;
+  skills: Skill[];
   onClose: () => void;
 }) {
   const firestore = useFirestore();
@@ -59,12 +65,14 @@ function MachineForm({
   const {
     register,
     handleSubmit,
+    control,
     formState: { errors },
   } = useForm<z.infer<typeof machineSchema>>({
     resolver: zodResolver(machineSchema),
     defaultValues: machine ? { ...machine } : {
       name: '',
       description: '',
+      requiredSkills: [],
     },
   });
 
@@ -74,7 +82,7 @@ function MachineForm({
     if (machine) {
       // Update existing machine
       const docRef = doc(firestore, 'machines', machine.id);
-      machineData = { ...machine, ...data };
+      machineData = { ...machine, ...data, requiredSkills: data.requiredSkills || [] };
       setDoc(docRef, machineData, { merge: true }).catch((serverError) => {
           const permissionError = new FirestorePermissionError({
               path: docRef.path,
@@ -88,7 +96,7 @@ function MachineForm({
       // Create new machine
       const collectionRef = collection(firestore, 'machines');
       const newDocRef = doc(collectionRef); // auto-generate ID
-      machineData = { ...data, id: newDocRef.id };
+      machineData = { ...data, id: newDocRef.id, requiredSkills: data.requiredSkills || [] };
 
       setDoc(newDocRef, machineData).catch((serverError) => {
           const permissionError = new FirestorePermissionError({
@@ -115,6 +123,35 @@ function MachineForm({
         <Label htmlFor="description">Description</Label>
         <Input id="description" {...register('description')} />
       </div>
+      <div>
+        <Label>Required Skills</Label>
+        <div className="grid grid-cols-2 gap-2 mt-2">
+            {skills.map((skill) => (
+                <Controller
+                    key={skill.id}
+                    name="requiredSkills"
+                    control={control}
+                    render={({ field }) => (
+                        <div className="flex items-center space-x-2">
+                            <Checkbox
+                                id={`skill-${skill.id}`}
+                                checked={field.value?.includes(skill.name)}
+                                onCheckedChange={(checked) => {
+                                    const updatedSkills = checked
+                                        ? [...(field.value || []), skill.name]
+                                        : (field.value || []).filter((value) => value !== skill.name);
+                                    field.onChange(updatedSkills);
+                                }}
+                            />
+                            <label htmlFor={`skill-${skill.id}`} className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+                                {skill.name}
+                            </label>
+                        </div>
+                    )}
+                />
+            ))}
+        </div>
+      </div>
       <DialogFooter className='pt-4'>
         <DialogClose asChild>
             <Button type="button" variant="secondary">Cancel</Button>
@@ -130,6 +167,12 @@ export function MachinesClientPage({ initialMachines }: { initialMachines: Machi
     const [editingMachine, setEditingMachine] = useState<Machine | undefined>(undefined);
     const firestore = useFirestore();
     const { toast } = useToast();
+
+    const skillsQuery = useMemoFirebase(() => {
+        if (!firestore) return null;
+        return collection(firestore, 'skills');
+    }, [firestore]);
+    const { data: skills, isLoading: isLoadingSkills } = useCollection<Skill>(skillsQuery);
 
     const handleDialogClose = () => {
         setIsDialogOpen(false);
@@ -153,10 +196,28 @@ export function MachinesClientPage({ initialMachines }: { initialMachines: Machi
         const reqSnapshot = await getDocs(reqQuery);
         reqSnapshot.forEach(doc => batch.delete(doc.ref));
 
-        // TODO: Also unschedule people from this machine
+        // 3. Unschedule personnel from this machine in the current week's schedule
+        const scheduleId = `week-${new Date().getFullYear()}-${getWeekNumber(new Date())}`;
+        const scheduleRef = doc(firestore, 'schedules', scheduleId);
+        const schedulesSnap = await getDocs(query(collection(firestore, 'schedules')));
+
+        schedulesSnap.forEach(scheduleDoc => {
+            const schedule = scheduleDoc.data() as Schedule;
+            const newAssignments = { ...schedule.assignments };
+            let scheduleWasModified = false;
+            Object.keys(newAssignments).forEach(key => {
+                if (key.startsWith(machineId)) {
+                    delete newAssignments[key];
+                    scheduleWasModified = true;
+                }
+            });
+            if (scheduleWasModified) {
+                batch.update(scheduleDoc.ref, { assignments: newAssignments });
+            }
+        });
         
         batch.commit().then(() => {
-            toast({ title: 'Success', description: 'Machine and its requirements deleted.' });
+            toast({ title: 'Success', description: 'Machine, its requirements, and all assignments have been deleted.' });
         }).catch((serverError) => {
             const permissionError = new FirestorePermissionError({
                 path: machineRef.path,
@@ -166,6 +227,17 @@ export function MachinesClientPage({ initialMachines }: { initialMachines: Machi
         });
     };
 
+    if (isLoadingSkills || !skills) {
+        return (
+            <div className="flex h-screen w-full flex-col">
+              <AppHeader />
+              <div className="flex flex-1 items-center justify-center">
+                <Loader2 className="h-12 w-12 animate-spin text-primary" />
+              </div>
+            </div>
+          );
+    }
+
     return (
         <div className="flex h-screen w-full flex-col">
             <AppHeader />
@@ -173,7 +245,7 @@ export function MachinesClientPage({ initialMachines }: { initialMachines: Machi
                 <div className="mb-6 flex items-center justify-between">
                     <div>
                         <h1 className="text-3xl font-bold font-headline">Manage Machines</h1>
-                        <p className="text-muted-foreground">Add, edit, or remove machines. Requirements are managed on the main schedule page.</p>
+                        <p className="text-muted-foreground">Add, edit, or remove machines. Daily headcount is managed on the main schedule page.</p>
                     </div>
                     <Dialog open={isDialogOpen} onOpenChange={(isOpen) => {
                         if (!isOpen) handleDialogClose();
@@ -192,7 +264,7 @@ export function MachinesClientPage({ initialMachines }: { initialMachines: Machi
                             <DialogHeader>
                                 <DialogTitle>{editingMachine ? 'Edit Machine' : 'Add New Machine'}</DialogTitle>
                             </DialogHeader>
-                            <MachineForm machine={editingMachine} onClose={handleDialogClose} />
+                            <MachineForm machine={editingMachine} skills={skills} onClose={handleDialogClose} />
                         </DialogContent>
                     </Dialog>
                 </div>
@@ -203,6 +275,7 @@ export function MachinesClientPage({ initialMachines }: { initialMachines: Machi
                             <TableRow>
                                 <TableHead>Name</TableHead>
                                 <TableHead>Description</TableHead>
+                                <TableHead>Required Skills</TableHead>
                                 <TableHead className="w-[120px] text-right">Actions</TableHead>
                             </TableRow>
                         </TableHeader>
@@ -211,6 +284,13 @@ export function MachinesClientPage({ initialMachines }: { initialMachines: Machi
                                 <TableRow key={machine.id}>
                                     <TableCell className="font-medium">{machine.name}</TableCell>
                                     <TableCell className="text-muted-foreground">{machine.description}</TableCell>
+                                    <TableCell>
+                                        <div className="flex flex-wrap gap-1">
+                                            {(machine.requiredSkills || []).map((skill) => (
+                                                <Badge key={skill} variant="secondary">{skill}</Badge>
+                                            ))}
+                                        </div>
+                                    </TableCell>
                                     <TableCell className="text-right">
                                         <Button variant="ghost" size="icon" onClick={() => handleEdit(machine)}>
                                             <Edit className="h-4 w-4" />
@@ -226,7 +306,7 @@ export function MachinesClientPage({ initialMachines }: { initialMachines: Machi
                                                 <AlertDialogHeader>
                                                     <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
                                                     <AlertDialogDescription>
-                                                        This action cannot be undone. This will permanently delete this machine and all its daily requirements.
+                                                        This action cannot be undone. This will permanently delete this machine, all its daily requirements, and remove all its assignments from the schedule.
                                                     </AlertDialogDescription>
                                                 </AlertDialogHeader>
                                                 <AlertDialogFooter>
@@ -246,3 +326,5 @@ export function MachinesClientPage({ initialMachines }: { initialMachines: Machi
         </div>
     );
 }
+
+    

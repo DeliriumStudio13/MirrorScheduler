@@ -1,11 +1,11 @@
 'use client';
 
-import { collection, doc, getDocs, setDoc, Firestore, query, where } from 'firebase/firestore';
+import { collection, doc, getDocs, setDoc, Firestore, query, where, writeBatch } from 'firebase/firestore';
 import { Machine, Personnel, Skill, Requirement } from './types';
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError } from '@/firebase/errors';
 
-const MACHINES: Omit<Machine, 'id'>[] = [
+const MACHINES: Omit<Machine, 'id' | 'requiredSkills'>[] = [
     { name: 'CNC Mill' },
     { name: 'Laser Cutter' },
     { name: 'Assembly Line 1' },
@@ -39,18 +39,14 @@ async function seedCollection(firestore: Firestore, collectionName: string, data
         const snapshot = await getDocs(collectionRef);
         if (snapshot.empty) {
             console.log(`Seeding ${collectionName}...`);
-            const promises = data.map((item, index) => {
+            const batch = writeBatch(firestore);
+            data.forEach((item, index) => {
                 const id = `${idPrefix}-${(item[nameField] || String(index + 1)).replace(/ /g, '-').toLowerCase()}`;
                 const newDocRef = doc(firestore, collectionName, id);
                 const docData = { ...item, id };
-                return setDoc(newDocRef, docData).catch(serverError => {
-                    const permissionError = new FirestorePermissionError({
-                        path: newDocRef.path, operation: 'create', requestResourceData: docData,
-                    });
-                    errorEmitter.emit('permission-error', permissionError);
-                });
+                batch.set(newDocRef, docData);
             });
-            await Promise.all(promises);
+            await batch.commit();
         }
     } catch (e) {
         console.error(`Error seeding ${collectionName}:`, e);
@@ -59,7 +55,6 @@ async function seedCollection(firestore: Firestore, collectionName: string, data
     }
 }
 
-
 export async function seedDatabase(firestore: Firestore) {
     await seedCollection(firestore, 'skills', SKILLS, 'skill');
     await seedCollection(firestore, 'personnel', PERSONNEL, 'personnel');
@@ -67,53 +62,63 @@ export async function seedDatabase(firestore: Firestore) {
     try {
         const machinesRef = collection(firestore, 'machines');
         const machinesSnapshot = await getDocs(machinesRef);
+        const batch = writeBatch(firestore);
 
         if (machinesSnapshot.empty) {
             console.log('Seeding machines and requirements...');
-            const machinePromises = MACHINES.map((machine, i) => {
+            MACHINES.forEach((machine) => {
                 const machineId = `machine-${machine.name.replace(/ /g, '-').toLowerCase()}`;
-                const newDocRef = doc(machinesRef, machineId);
-                const machineData = { ...machine, id: machineId };
+                const defaults = REQUIREMENT_DEFAULTS[machine.name] || { requiredSkills: [], headcount: 1 };
                 
-                const defaults = REQUIREMENT_DEFAULTS[machine.name];
-                if (defaults) {
-                    for (let dayIdx = 0; dayIdx < 5; dayIdx++) {
-                        const reqId = `req-${machineId}-${dayIdx}`;
-                        const reqRef = doc(firestore, 'requirements', reqId);
-                        const reqData: Requirement = {
-                            id: reqId, machineId: machineId, dayIndex: dayIdx,
-                            requiredHeadcount: defaults.headcount, requiredSkills: defaults.requiredSkills,
-                        };
-                        setDoc(reqRef, reqData).catch(serverError => { /* ... */ });
-                    }
+                const machineRef = doc(machinesRef, machineId);
+                const machineData: Machine = { 
+                    ...machine, 
+                    id: machineId, 
+                    requiredSkills: defaults.requiredSkills 
+                };
+                batch.set(machineRef, machineData);
+                
+                for (let dayIdx = 0; dayIdx < 5; dayIdx++) {
+                    const reqId = `req-${machineId}-${dayIdx}`;
+                    const reqRef = doc(firestore, 'requirements', reqId);
+                    const reqData: Requirement = {
+                        id: reqId, machineId: machineId, dayIndex: dayIdx,
+                        requiredHeadcount: defaults.headcount,
+                    };
+                    batch.set(reqRef, reqData);
                 }
-                return setDoc(newDocRef, machineData).catch(serverError => { /* ... */ });
             });
-            await Promise.all(machinePromises);
         } else {
             console.log('Checking for missing requirements for existing machines...');
             for (const machineDoc of machinesSnapshot.docs) {
                 const machine = machineDoc.data() as Machine;
+                
+                // Ensure machine has requiredSkills property
+                if (!machine.requiredSkills) {
+                    const defaults = REQUIREMENT_DEFAULTS[machine.name] || { requiredSkills: [], headcount: 1 };
+                    batch.update(machineDoc.ref, { requiredSkills: defaults.requiredSkills });
+                }
+
                 const reqQuery = query(collection(firestore, 'requirements'), where('machineId', '==', machine.id));
                 const reqSnapshot = await getDocs(reqQuery);
                 
                 if (reqSnapshot.empty) {
                     console.log(`Seeding requirements for: ${machine.name}`);
                     const defaults = REQUIREMENT_DEFAULTS[machine.name] || { requiredSkills: [], headcount: 1 };
-                    const requirementPromises = [];
                     for (let dayIdx = 0; dayIdx < 5; dayIdx++) {
                         const reqId = `req-${machine.id}-${dayIdx}`;
                         const reqRef = doc(firestore, 'requirements', reqId);
                         const reqData: Requirement = {
                             id: reqId, machineId: machine.id, dayIndex: dayIdx,
-                            requiredHeadcount: defaults.headcount, requiredSkills: defaults.requiredSkills,
+                            requiredHeadcount: defaults.headcount,
                         };
-                        requirementPromises.push(setDoc(reqRef, reqData).catch(serverError => { /* ... */ }));
+                        batch.set(reqRef, reqData);
                     }
-                    await Promise.all(requirementPromises);
                 }
             }
         }
+        await batch.commit();
+
     } catch (e) {
         const path = (e as any)?.permissionError?.request?.path || '/machines';
         const operation = (e as any)?.permissionError?.request?.method || 'list';
@@ -122,3 +127,5 @@ export async function seedDatabase(firestore: Firestore) {
         console.error('Error seeding machines/requirements:', e);
     }
 }
+
+    
