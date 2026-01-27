@@ -31,7 +31,7 @@ export default function LoginPage() {
           <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-primary/20 text-primary">
             <GanttChart className="h-8 w-8" />
           </div>
-          <h1 className="text-3xl font-bold text-foreground font-headline">StaffPlan</h1>
+          <h1 className="text-3xl font-bold text-foreground font-headline">Mirror Scheduler</h1>
           <p className="mt-2 text-muted-foreground">Sign in to manage your schedule</p>
         </div>
         <LoginForm />

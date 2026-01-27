@@ -10,7 +10,7 @@ export default function AppHeader() {
         <div className="flex items-center gap-6 md:gap-10">
           <a href="/" className="flex items-center space-x-2">
             <Icons.logo className="h-6 w-6 text-primary" />
-            <span className="inline-block font-bold font-headline text-lg">StaffPlan</span>
+            <span className="inline-block font-bold font-headline text-lg">Mirror Scheduler</span>
           </a>
           <nav className="hidden gap-4 md:flex">
             <Link href="/" passHref>

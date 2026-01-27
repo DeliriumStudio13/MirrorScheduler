@@ -4,7 +4,7 @@ import { Toaster } from '@/components/ui/toaster';
 import { FirebaseClientProvider } from '@/firebase/client-provider';
 
 export const metadata: Metadata = {
-  title: 'StaffPlan',
+  title: 'Mirror Scheduler',
   description: 'AI-powered staff scheduling and planning',
 };
 

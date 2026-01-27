@@ -1,6 +1,6 @@
 
 /**
- * Core Philosophy: This ruleset is designed for an internal administrative application (StaffPlan).
+ * Core Philosophy: This ruleset is designed for an internal administrative application (Mirror Scheduler).
  * The security model is based on authentication, not individual document ownership. It grants
  * broad read and write permissions to any authenticated user, including those signed in
  * anonymously. This facilitates a collaborative environment where any authorized team member can
