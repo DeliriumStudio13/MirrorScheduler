@@ -19,6 +19,9 @@ export default function AppHeader() {
             <Link href="/personnel" passHref>
                 <Button variant="link" className="p-0 text-muted-foreground hover:text-foreground">Personnel</Button>
             </Link>
+            <Link href="/machines" passHref>
+                <Button variant="link" className="p-0 text-muted-foreground hover:text-foreground">Machines</Button>
+            </Link>
           </nav>
         </div>
         <div className="flex flex-1 items-center justify-end space-x-4">
