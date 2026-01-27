@@ -20,7 +20,7 @@ const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
 };
 
 export default function WeeklyGrid({ machines, days, schedule, personnelMap, skillIcons, personnel, onDrop }: WeeklyGridProps) {
-    const totalActivePersonnel = personnel.filter(p => p.isActive).length;
+    const totalRequiredHeadcount = machines.reduce((sum, machine) => sum + machine.headcount, 0);
 
     const getAssignedCountForDay = (dayIndex: number) => {
         const assignedIds = new Set<string>();
@@ -46,7 +46,7 @@ export default function WeeklyGrid({ machines, days, schedule, personnelMap, ski
                     <TableHead key={day} className="text-center">
                         <div>{day}</div>
                         <div className="text-xs font-normal text-muted-foreground">
-                            {assignedCount} / {totalActivePersonnel}
+                            {assignedCount} / {totalRequiredHeadcount}
                         </div>
                     </TableHead>
                 );
