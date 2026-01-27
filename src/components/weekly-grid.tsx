@@ -27,7 +27,7 @@ export default function WeeklyGrid({ machines, days, schedule, personnelMap, ski
   const dailyTotals = useMemo(() => {
     const totals = Array.from({ length: days.length }, () => ({ assigned: 0, required: 0 }));
 
-    // Calculate required totals
+    // Calculate required totals from the requirementsMap
     if (requirementsMap) {
         Object.values(requirementsMap).forEach(req => {
             if (req && typeof req.dayIndex === 'number' && req.dayIndex >= 0 && req.dayIndex < days.length) {
@@ -36,20 +36,25 @@ export default function WeeklyGrid({ machines, days, schedule, personnelMap, ski
         });
     }
 
-    // Calculate assigned totals
+    // Calculate assigned totals from the schedule
     if (schedule && schedule.assignments) {
-        Object.entries(schedule.assignments).forEach(([key, personnelIds]) => {
-            const dayIndex = parseInt(key.split('-').pop() || '', 10);
-            if (!isNaN(dayIndex) && dayIndex >= 0 && dayIndex < days.length) {
-                if (Array.isArray(personnelIds)) {
-                    totals[dayIndex].assigned += personnelIds.length;
+        // Iterate day by day to ensure clean counts
+        for (let dayIndex = 0; dayIndex < days.length; dayIndex++) {
+            let assignedCountForDay = 0;
+            // Iterate over all machines for the current day
+            for (const machine of machines) {
+                const assignmentKey = `${machine.id}-${dayIndex}`;
+                const assignedIds = schedule.assignments[assignmentKey];
+                if (Array.isArray(assignedIds)) {
+                    assignedCountForDay += assignedIds.length;
                 }
             }
-        });
+            totals[dayIndex].assigned = assignedCountForDay;
+        }
     }
 
     return totals;
-}, [schedule, requirementsMap, days.length]);
+  }, [schedule, requirementsMap, machines, days]);
 
 
   return (
