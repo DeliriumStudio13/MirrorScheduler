@@ -36,25 +36,28 @@ export default function WeeklyGrid({ machines, days, schedule, personnelMap, ski
         });
     }
 
-    // Calculate assigned totals from the schedule
+    // Calculate assigned totals from the schedule's actual assignments
     if (schedule && schedule.assignments) {
-        // Iterate day by day to ensure clean counts
-        for (let dayIndex = 0; dayIndex < days.length; dayIndex++) {
-            let assignedCountForDay = 0;
-            // Iterate over all machines for the current day
-            for (const machine of machines) {
-                const assignmentKey = `${machine.id}-${dayIndex}`;
+        for (const assignmentKey in schedule.assignments) {
+            // Ensure the key belongs to the object itself
+            if (Object.prototype.hasOwnProperty.call(schedule.assignments, assignmentKey)) {
                 const assignedIds = schedule.assignments[assignmentKey];
-                if (Array.isArray(assignedIds)) {
-                    assignedCountForDay += assignedIds.length;
+                const parts = assignmentKey.split('-');
+                const dayIndexStr = parts.pop();
+                
+                if (dayIndexStr) {
+                    const dayIndex = parseInt(dayIndexStr, 10);
+                    // Check if dayIndex is valid and we have an array of assignments
+                    if (!isNaN(dayIndex) && dayIndex >= 0 && dayIndex < days.length && Array.isArray(assignedIds)) {
+                        totals[dayIndex].assigned += assignedIds.length;
+                    }
                 }
             }
-            totals[dayIndex].assigned = assignedCountForDay;
         }
     }
 
     return totals;
-  }, [schedule, requirementsMap, machines, days]);
+  }, [schedule, requirementsMap, days]);
 
 
   return (
