@@ -25,30 +25,31 @@ const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
 export default function WeeklyGrid({ machines, days, schedule, personnelMap, skillIcons, onDrop, requirementsMap, onRequirementChange }: WeeklyGridProps) {
   
   const dailyTotals = useMemo(() => {
-    const totals: { assigned: number; required: number }[] = Array(days.length).fill(0).map(() => ({ assigned: 0, required: 0 }));
+    const totals = Array.from({ length: days.length }, () => ({ assigned: 0, required: 0 }));
 
-    if (schedule.assignments) {
-      for (const [key, personnelIds] of Object.entries(schedule.assignments)) {
-        const parts = key.split('-');
-        if (parts.length > 1) {
-          const dayIndex = parseInt(parts[parts.length - 1], 10);
-          if (!isNaN(dayIndex) && dayIndex < days.length) {
-            totals[dayIndex].assigned += personnelIds.length;
-          }
-        }
-      }
+    // Calculate required totals
+    if (requirementsMap) {
+        Object.values(requirementsMap).forEach(req => {
+            if (req && typeof req.dayIndex === 'number' && req.dayIndex >= 0 && req.dayIndex < days.length) {
+                totals[req.dayIndex].required += req.requiredHeadcount || 0;
+            }
+        });
     }
 
-    if (requirementsMap) {
-        for (const req of Object.values(requirementsMap)) {
-            if (req.dayIndex < days.length) {
-                totals[req.dayIndex].required += req.requiredHeadcount;
+    // Calculate assigned totals
+    if (schedule && schedule.assignments) {
+        Object.entries(schedule.assignments).forEach(([key, personnelIds]) => {
+            const dayIndex = parseInt(key.split('-').pop() || '', 10);
+            if (!isNaN(dayIndex) && dayIndex >= 0 && dayIndex < days.length) {
+                if (Array.isArray(personnelIds)) {
+                    totals[dayIndex].assigned += personnelIds.length;
+                }
             }
-        }
+        });
     }
 
     return totals;
-  }, [schedule, requirementsMap, days.length]);
+}, [schedule, requirementsMap, days.length]);
 
 
   return (
@@ -56,7 +57,7 @@ export default function WeeklyGrid({ machines, days, schedule, personnelMap, ski
       <Table className="w-full table-fixed">
         <TableHeader>
           <TableRow>
-            <TableHead className="w-[200px]">Machine</TableHead>
+            <TableHead className="w-[250px]">Machine</TableHead>
             {days.map((day, dayIndex) => {
                 const total = dailyTotals[dayIndex] || { assigned: 0, required: 0 };
                 return (
@@ -73,33 +74,36 @@ export default function WeeklyGrid({ machines, days, schedule, personnelMap, ski
         <TableBody>
           {machines.map(machine => (
             <TableRow key={machine.id}>
-              <TableCell className="font-medium align-top p-2">
+              <TableCell className="font-medium align-top p-2 space-y-2">
                 <div className="font-bold truncate">{machine.name}</div>
-                
+                <div className='space-y-1 text-xs'>
                 {days.map((day, dayIndex) => {
                     const requirement = requirementsMap[`${machine.id}-${dayIndex}`];
                     if (requirement) {
                       return (
-                        <div key={dayIndex} className="text-sm text-muted-foreground mt-1 flex items-center gap-2">
-                            <span>{day}:</span>
-                            <Input
-                                type="number"
-                                defaultValue={requirement.requiredHeadcount}
-                                onBlur={(e) => {
-                                    const val = parseInt(e.target.value, 10);
-                                    if(requirement.requiredHeadcount !== val) {
-                                      onRequirementChange(requirement, val);
-                                    }
-                                }}
-                                min={0}
-                                className="w-12 h-6 text-xs p-1"
-                            />
+                        <div key={dayIndex} className="text-muted-foreground flex items-center justify-between gap-2">
+                            <span className='font-semibold'>{day}:</span>
+                            <div className='flex items-center gap-2'>
+                              <span>Required:</span>
+                              <Input
+                                  type="number"
+                                  defaultValue={requirement.requiredHeadcount}
+                                  onBlur={(e) => {
+                                      const val = parseInt(e.target.value, 10);
+                                      if(requirement.requiredHeadcount !== val && !isNaN(val)) {
+                                        onRequirementChange(requirement, val);
+                                      }
+                                  }}
+                                  min={0}
+                                  className="w-12 h-6 text-xs p-1"
+                              />
+                            </div>
                         </div>
                       )
                     }
                     return null;
                 })}
-
+                </div>
               </TableCell>
               {days.map((day, dayIndex) => {
                 const assignmentKey = `${machine.id}-${dayIndex}`;

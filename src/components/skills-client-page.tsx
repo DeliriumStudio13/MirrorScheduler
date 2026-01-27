@@ -72,36 +72,35 @@ function SkillForm({
     }
 
     const oldName = skill.name;
+    const batch = writeBatch(firestore);
 
     // 2. Update requirements
     const requirementsRef = collection(firestore, 'requirements');
     const requirementsSnap = await getDocs(requirementsRef);
-    const reqBatch = writeBatch(firestore);
     requirementsSnap.forEach(docSnap => {
       const requirement = docSnap.data() as Requirement;
       if (requirement.requiredSkills?.includes(oldName)) {
         const newSkills = requirement.requiredSkills.map(s => s === oldName ? newName : s);
-        reqBatch.update(docSnap.ref, { requiredSkills: newSkills });
+        batch.update(docSnap.ref, { requiredSkills: newSkills });
       }
     });
-    await reqBatch.commit();
 
     // 3. Update personnel
     const personnelRef = collection(firestore, 'personnel');
     const personnelSnap = await getDocs(personnelRef);
-    const personnelBatch = writeBatch(firestore);
     personnelSnap.forEach(docSnap => {
       const person = docSnap.data() as Personnel;
       if (person.skills?.includes(oldName)) {
         const newSkills = person.skills.map(s => s === oldName ? newName : s);
-        personnelBatch.update(docSnap.ref, { skills: newSkills });
+        batch.update(docSnap.ref, { skills: newSkills });
       }
     });
-    await personnelBatch.commit();
 
     // 4. Update skill itself
     const skillRef = doc(firestore, 'skills', skill.id);
-    await updateDoc(skillRef, { name: newName });
+    batch.update(skillRef, { name: newName });
+    
+    await batch.commit();
   };
   
   const onSubmit = (data: z.infer<typeof skillSchema>) => {
@@ -185,35 +184,35 @@ export function SkillsClientPage({ initialSkills }: { initialSkills: Skill[] }) 
 
     const handleDelete = async (skill: Skill) => {
         try {
+            const batch = writeBatch(firestore);
+
             // Delete from requirements
             const requirementsRef = collection(firestore, 'requirements');
             const requirementsSnap = await getDocs(requirementsRef);
-            const reqBatch = writeBatch(firestore);
             requirementsSnap.forEach(docSnap => {
                 const requirement = docSnap.data() as Requirement;
                 if (requirement.requiredSkills?.includes(skill.name)) {
                     const newSkills = requirement.requiredSkills.filter(s => s !== skill.name);
-                    reqBatch.update(docSnap.ref, { requiredSkills: newSkills });
+                    batch.update(docSnap.ref, { requiredSkills: newSkills });
                 }
             });
-            await reqBatch.commit();
     
             // Delete from personnel
             const personnelRef = collection(firestore, 'personnel');
             const personnelSnap = await getDocs(personnelRef);
-            const personnelBatch = writeBatch(firestore);
             personnelSnap.forEach(docSnap => {
                 const person = docSnap.data() as Personnel;
                 if (person.skills?.includes(skill.name)) {
                     const newSkills = person.skills.filter(s => s !== skill.name);
-                    personnelBatch.update(docSnap.ref, { skills: newSkills });
+                    batch.update(docSnap.ref, { skills: newSkills });
                 }
             });
-            await personnelBatch.commit();
     
             // Delete skill itself
             const skillRef = doc(firestore, 'skills', skill.id);
-            await deleteDoc(skillRef);
+            batch.delete(skillRef);
+
+            await batch.commit();
 
             toast({ title: 'Success', description: 'Skill deleted.' });
 

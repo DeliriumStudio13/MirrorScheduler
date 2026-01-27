@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { PlusCircle, Edit, Trash2 } from 'lucide-react';
-import type { Machine } from '@/lib/types';
+import type { Machine, Requirement } from '@/lib/types';
 import AppHeader from '@/components/header';
 import { Button } from '@/components/ui/button';
 import {
@@ -28,7 +28,7 @@ import * as z from 'zod';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useFirestore, errorEmitter, FirestorePermissionError } from '@/firebase';
-import { doc, setDoc, deleteDoc, collection } from 'firebase/firestore';
+import { doc, setDoc, deleteDoc, collection, writeBatch, query, where, getDocs } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import {
   AlertDialog,
@@ -69,12 +69,12 @@ function MachineForm({
   });
 
   const onSubmit = (data: z.infer<typeof machineSchema>) => {
-    const machineData = { ...data, id: machine?.id || '' };
+    let machineData: Machine;
 
     if (machine) {
       // Update existing machine
       const docRef = doc(firestore, 'machines', machine.id);
-      machineData.id = machine.id;
+      machineData = { ...machine, ...data };
       setDoc(docRef, machineData, { merge: true }).catch((serverError) => {
           const permissionError = new FirestorePermissionError({
               path: docRef.path,
@@ -88,7 +88,7 @@ function MachineForm({
       // Create new machine
       const collectionRef = collection(firestore, 'machines');
       const newDocRef = doc(collectionRef); // auto-generate ID
-      machineData.id = newDocRef.id;
+      machineData = { ...data, id: newDocRef.id };
 
       setDoc(newDocRef, machineData).catch((serverError) => {
           const permissionError = new FirestorePermissionError({
@@ -141,17 +141,29 @@ export function MachinesClientPage({ initialMachines }: { initialMachines: Machi
         setIsDialogOpen(true);
     };
 
-    const handleDelete = (machineId: string) => {
-        // TODO: Also delete related requirements
-        const docRef = doc(firestore, 'machines', machineId);
-        deleteDoc(docRef).catch((serverError) => {
+    const handleDelete = async (machineId: string) => {
+        const batch = writeBatch(firestore);
+
+        // 1. Delete the machine document
+        const machineRef = doc(firestore, 'machines', machineId);
+        batch.delete(machineRef);
+
+        // 2. Find and delete all related requirements
+        const reqQuery = query(collection(firestore, 'requirements'), where('machineId', '==', machineId));
+        const reqSnapshot = await getDocs(reqQuery);
+        reqSnapshot.forEach(doc => batch.delete(doc.ref));
+
+        // TODO: Also unschedule people from this machine
+        
+        batch.commit().then(() => {
+            toast({ title: 'Success', description: 'Machine and its requirements deleted.' });
+        }).catch((serverError) => {
             const permissionError = new FirestorePermissionError({
-                path: docRef.path,
+                path: machineRef.path,
                 operation: 'delete',
             });
             errorEmitter.emit('permission-error', permissionError);
         });
-        toast({ title: 'Success', description: 'Machine deleted.' });
     };
 
     return (
@@ -161,7 +173,7 @@ export function MachinesClientPage({ initialMachines }: { initialMachines: Machi
                 <div className="mb-6 flex items-center justify-between">
                     <div>
                         <h1 className="text-3xl font-bold font-headline">Manage Machines</h1>
-                        <p className="text-muted-foreground">Add, edit, or remove machines.</p>
+                        <p className="text-muted-foreground">Add, edit, or remove machines. Requirements are managed on the main schedule page.</p>
                     </div>
                     <Dialog open={isDialogOpen} onOpenChange={(isOpen) => {
                         if (!isOpen) handleDialogClose();
@@ -190,6 +202,7 @@ export function MachinesClientPage({ initialMachines }: { initialMachines: Machi
                         <TableHeader>
                             <TableRow>
                                 <TableHead>Name</TableHead>
+                                <TableHead>Description</TableHead>
                                 <TableHead className="w-[120px] text-right">Actions</TableHead>
                             </TableRow>
                         </TableHeader>
@@ -197,6 +210,7 @@ export function MachinesClientPage({ initialMachines }: { initialMachines: Machi
                             {initialMachines.map((machine) => (
                                 <TableRow key={machine.id}>
                                     <TableCell className="font-medium">{machine.name}</TableCell>
+                                    <TableCell className="text-muted-foreground">{machine.description}</TableCell>
                                     <TableCell className="text-right">
                                         <Button variant="ghost" size="icon" onClick={() => handleEdit(machine)}>
                                             <Edit className="h-4 w-4" />
@@ -212,7 +226,7 @@ export function MachinesClientPage({ initialMachines }: { initialMachines: Machi
                                                 <AlertDialogHeader>
                                                     <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
                                                     <AlertDialogDescription>
-                                                        This action cannot be undone. This will permanently delete this machine.
+                                                        This action cannot be undone. This will permanently delete this machine and all its daily requirements.
                                                     </AlertDialogDescription>
                                                 </AlertDialogHeader>
                                                 <AlertDialogFooter>
