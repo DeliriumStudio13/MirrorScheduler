@@ -73,10 +73,10 @@ service cloud.firestore {
      * @principle Grants full access to authenticated users for a shared, non-sensitive resource.
      */
     match /machines/{machineId} {
-      allow get, list: if isSignedIn();
-      allow create: if isSignedIn() && isConsistentId(machineId);
-      allow update: if isSignedIn() && isExistingDoc() && isImmutableId();
-      allow delete: if isSignedIn() && isExistingDoc();
+      allow get, list: if request.auth != null;
+      allow create: if request.auth != null && isConsistentId(machineId);
+      allow update: if request.auth != null && isExistingDoc() && isImmutableId();
+      allow delete: if request.auth != null && isExistingDoc();
     }
 
     /**
@@ -87,10 +87,10 @@ service cloud.firestore {
      * @principle Grants full access to authenticated users for a shared, non-sensitive resource.
      */
     match /personnel/{personnelId} {
-      allow get, list: if isSignedIn();
-      allow create: if isSignedIn() && isConsistentId(personnelId);
-      allow update: if isSignedIn() && isExistingDoc() && isImmutableId();
-      allow delete: if isSignedIn() && isExistingDoc();
+      allow get, list: if request.auth != null;
+      allow create: if request.auth != null && isConsistentId(personnelId);
+      allow update: if request.auth != null && isExistingDoc() && isImmutableId();
+      allow delete: if request.auth != null && isExistingDoc();
     }
 
     /**
@@ -101,10 +101,10 @@ service cloud.firestore {
      * @principle Grants full access to authenticated users for managing operational data.
      */
     match /requirements/{requirementId} {
-      allow get, list: if isSignedIn();
-      allow create: if isSignedIn() && isConsistentId(requirementId);
-      allow update: if isSignedIn() && isExistingDoc() && isImmutableId();
-      allow delete: if isSignedIn() && isExistingDoc();
+      allow get, list: if request.auth != null;
+      allow create: if request.auth != null && isConsistentId(requirementId);
+      allow update: if request.auth != null && isExistingDoc() && isImmutableId();
+      allow delete: if request.auth != null && isExistingDoc();
     }
 
     /**
@@ -115,10 +115,10 @@ service cloud.firestore {
      * @principle Grants full access to authenticated users for managing operational data.
      */
     match /assignments/{assignmentId} {
-      allow get, list: if isSignedIn();
-      allow create: if isSignedIn() && isConsistentId(assignmentId);
-      allow update: if isSignedIn() && isExistingDoc() && isImmutableId();
-      allow delete: if isSignedIn() && isExistingDoc();
+      allow get, list: if request.auth != null;
+      allow create: if request.auth != null && isConsistentId(assignmentId);
+      allow update: if request.auth != null && isExistingDoc() && isImmutableId();
+      allow delete: if request.auth != null && isExistingDoc();
     }
 
     /**
@@ -129,10 +129,10 @@ service cloud.firestore {
      * @principle Grants full access to authenticated users for managing core scheduling data.
      */
     match /schedules/{scheduleId} {
-      allow get, list: if isSignedIn();
-      allow create: if isSignedIn() && isConsistentId(scheduleId);
-      allow update: if isSignedIn() && isExistingDoc() && isImmutableId();
-      allow delete: if isSignedIn() && isExistingDoc();
+      allow get, list: if request.auth != null;
+      allow create: if request.auth != null && isConsistentId(scheduleId);
+      allow update: if request.auth != null && isExistingDoc() && isImmutableId();
+      allow delete: if request.auth != null && isExistingDoc();
     }
     
     /**
@@ -143,10 +143,10 @@ service cloud.firestore {
      * @principle Grants full access to authenticated users for managing global application data.
      */
     match /skills/{skillId} {
-      allow get, list: if isSignedIn();
-      allow create: if isSignedIn() && isConsistentId(skillId);
-      allow update: if isSignedIn() && isExistingDoc() && isImmutableId();
-      allow delete: if isSignedIn() && isExistingDoc();
+      allow get, list: if request.auth != null;
+      allow create: if request.auth != null && isConsistentId(skillId);
+      allow update: if request.auth != null && isExistingDoc() && isImmutableId();
+      allow delete: if request.auth != null && isExistingDoc();
     }
   }
 }
