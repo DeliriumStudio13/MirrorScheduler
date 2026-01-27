@@ -5,8 +5,8 @@
  * anonymously. This facilitates a collaborative environment where any authorized team member can
  * manage scheduling data.
  *
- * Data Structure: The data is organized into five distinct, top-level collections:
- * /machines, /personnel, /requirements, /assignments, and /schedules. This flat structure
+ * Data Structure: The data is organized into six distinct, top-level collections:
+ * /machines, /personnel, /requirements, /assignments, /schedules, and /skills. This flat structure
  * segregates different data types, simplifying security rules and queries.
  *
  * Key Security Decisions:
@@ -131,6 +131,20 @@ service cloud.firestore {
     match /schedules/{scheduleId} {
       allow get, list: if isSignedIn();
       allow create: if isSignedIn() && isConsistentId(scheduleId);
+      allow update: if isSignedIn() && isExistingDoc() && isImmutableId();
+      allow delete: if isSignedIn() && isExistingDoc();
+    }
+    
+    /**
+     * @description Controls access to the skills list. All authenticated users can manage skills.
+     * @path /skills/{skillId}
+     * @allow (list) An authenticated user can list all available skills.
+     * @deny (create) An unauthenticated user attempts to create a new skill.
+     * @principle Grants full access to authenticated users for managing global application data.
+     */
+    match /skills/{skillId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() && isConsistentId(skillId);
       allow update: if isSignedIn() && isExistingDoc() && isImmutableId();
       allow delete: if isSignedIn() && isExistingDoc();
     }

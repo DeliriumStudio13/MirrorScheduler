@@ -1,7 +1,7 @@
 'use client';
 
 import { collection, doc, getDocs, setDoc, Firestore } from 'firebase/firestore';
-import { Machine, Personnel } from './types';
+import { Machine, Personnel, Skill } from './types';
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError } from '@/firebase/errors';
 
@@ -20,6 +20,13 @@ const PERSONNEL: Omit<Personnel, 'id'>[] = [
     { name: 'Sarah Miller', skills: ['milling', 'laser-op', 'safety', 'assembly'], isActive: true },
 ];
 
+const SKILLS: Omit<Skill, 'id'>[] = [
+    { name: 'milling' },
+    { name: 'safety' },
+    { name: 'laser-op' },
+    { name: 'assembly' },
+];
+
 export async function seedDatabase(firestore: Firestore) {
     const machinesRef = collection(firestore, 'machines');
     
@@ -27,6 +34,21 @@ export async function seedDatabase(firestore: Firestore) {
         const machinesSnapshot = await getDocs(machinesRef);
         if (machinesSnapshot.empty) {
             console.log('Seeding database...');
+
+            SKILLS.forEach((skill) => {
+                const skillId = `skill-${skill.name.replace(/ /g, '-').toLowerCase()}`;
+                const newDocRef = doc(firestore, 'skills', skillId);
+                const data = { ...skill, id: skillId };
+                setDoc(newDocRef, data)
+                    .catch(serverError => {
+                        const permissionError = new FirestorePermissionError({
+                            path: newDocRef.path,
+                            operation: 'create',
+                            requestResourceData: data,
+                        });
+                        errorEmitter.emit('permission-error', permissionError);
+                    });
+            });
             
             MACHINES.forEach((machine, i) => {
                 const machineId = `machine-${i + 1}`;

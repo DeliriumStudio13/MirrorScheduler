@@ -17,11 +17,24 @@
         "description": {
           "type": "string",
           "description": "A more detailed description of the machine and its function."
+        },
+        "requiredSkills": {
+          "type": "array",
+          "description": "List of skills required for the machine on the specified day.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "headcount": {
+          "type": "number",
+          "description": "The number of personnel required for the machine on the specified day."
         }
       },
       "required": [
         "id",
-        "name"
+        "name",
+        "requiredSkills",
+        "headcount"
       ]
     },
     "Personnel": {
@@ -149,6 +162,26 @@
         "id",
         "assignments"
       ]
+    },
+    "Skill": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Skill",
+      "type": "object",
+      "description": "Represents a skill that can be assigned to personnel or required by machines.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Skill entity."
+        },
+        "name": {
+          "type": "string",
+          "description": "Name of the skill."
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
     }
   },
   "auth": {
@@ -235,6 +268,22 @@
             {
               "name": "scheduleId",
               "description": "Unique identifier for the schedule."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/skills/{skillId}",
+        "definition": {
+          "entityName": "Skill",
+          "schema": {
+            "$ref": "#/backend/entities/Skill"
+          },
+          "description": "Stores all available skills that can be assigned to personnel or required by machines.",
+          "params": [
+            {
+              "name": "skillId",
+              "description": "Unique identifier for the skill."
             }
           ]
         }

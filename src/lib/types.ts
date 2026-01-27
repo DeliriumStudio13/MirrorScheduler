@@ -13,6 +13,11 @@ export interface Personnel {
   avatarUrl?: string;
 }
 
+export interface Skill {
+  id: string;
+  name: string;
+}
+
 export type Schedule = {
   id: string; // e.g., "2024-W28"
   assignments: {
