@@ -3,7 +3,7 @@
 import { useEffect, useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useUser, useFirestore, useCollection, useDoc, useMemoFirebase } from '@/firebase';
-import { collection, doc } from 'firebase/firestore';
+import { collection, doc, query, orderBy } from 'firebase/firestore';
 import { seedDatabase } from '@/lib/seed';
 import type { Machine, Personnel, Schedule, Requirement } from '@/lib/types';
 import Scheduler from '@/components/scheduler';
@@ -28,7 +28,7 @@ export default function Home() {
 
   const machinesQuery = useMemoFirebase(() => {
       if (!firestore) return null;
-      return collection(firestore, 'machines');
+      return query(collection(firestore, 'machines'), orderBy('order'));
   }, [firestore]);
   const { data: machines, isLoading: isLoadingMachines } = useCollection<Machine>(machinesQuery);
 

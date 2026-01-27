@@ -52,16 +52,19 @@ const machineSchema = z.object({
   description: z.string().optional(),
   requiredSkills: z.array(z.string()).optional(),
   hasTwoShifts: z.boolean().optional(),
+  order: z.coerce.number(),
 });
 
 function MachineForm({
   machine,
   skills,
   onClose,
+  machineCount,
 }: {
   machine?: Machine;
   skills: Skill[];
   onClose: () => void;
+  machineCount: number;
 }) {
   const firestore = useFirestore();
   const { toast } = useToast();
@@ -77,6 +80,7 @@ function MachineForm({
       description: '',
       requiredSkills: [],
       hasTwoShifts: false,
+      order: machineCount,
     },
   });
 
@@ -166,6 +170,11 @@ function MachineForm({
         />
         <Label htmlFor="hasTwoShifts">Two Shifts</Label>
       </div>
+      <div>
+        <Label htmlFor="order">Display Order</Label>
+        <Input id="order" type="number" {...register('order')} />
+        {errors.order && <p className="text-destructive text-sm">{errors.order.message}</p>}
+      </div>
       <DialogFooter className='pt-4'>
         <DialogClose asChild>
             <Button type="button" variant="secondary">Cancel</Button>
@@ -198,7 +207,7 @@ export function MachinesClientPage({ initialMachines }: { initialMachines: Machi
         setIsDialogOpen(true);
     };
 
-    const handleFieldChange = (machine: Machine, field: 'hasTwoShifts', value: boolean) => {
+    const handleFieldChange = (machine: Machine, field: 'hasTwoShifts' | 'order', value: boolean | number) => {
         const docRef = doc(firestore, 'machines', machine.id);
         const updatedData = { [field]: value };
         setDoc(docRef, updatedData, { merge: true }).catch((serverError) => {
@@ -288,7 +297,7 @@ export function MachinesClientPage({ initialMachines }: { initialMachines: Machi
                             <DialogHeader>
                                 <DialogTitle>{editingMachine ? 'Edit Machine' : 'Add New Machine'}</DialogTitle>
                             </DialogHeader>
-                            <MachineForm machine={editingMachine} skills={skills} onClose={handleDialogClose} />
+                            <MachineForm machine={editingMachine} skills={skills} onClose={handleDialogClose} machineCount={initialMachines.length} />
                         </DialogContent>
                     </Dialog>
                 </div>
@@ -301,6 +310,7 @@ export function MachinesClientPage({ initialMachines }: { initialMachines: Machi
                                 <TableHead>Description</TableHead>
                                 <TableHead>Required Skills</TableHead>
                                 <TableHead>Two Shifts</TableHead>
+                                <TableHead className="w-[100px]">Order</TableHead>
                                 <TableHead className="w-[120px] text-right">Actions</TableHead>
                             </TableRow>
                         </TableHeader>
@@ -320,6 +330,19 @@ export function MachinesClientPage({ initialMachines }: { initialMachines: Machi
                                         <Switch
                                             checked={machine.hasTwoShifts || false}
                                             onCheckedChange={(checked) => handleFieldChange(machine, 'hasTwoShifts', checked)}
+                                        />
+                                    </TableCell>
+                                    <TableCell>
+                                        <Input
+                                            type="number"
+                                            defaultValue={machine.order}
+                                            onBlur={(e) => {
+                                                const val = parseInt(e.target.value, 10);
+                                                if (machine.order !== val && !isNaN(val)) {
+                                                    handleFieldChange(machine, 'order', val);
+                                                }
+                                            }}
+                                            className="h-8 w-16"
                                         />
                                     </TableCell>
                                     <TableCell className="text-right">

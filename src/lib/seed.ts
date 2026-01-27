@@ -6,7 +6,7 @@ import { Machine, Personnel, Skill, Requirement, AutoAssignProfile } from './typ
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError } from '@/firebase/errors';
 
-const MACHINES: Omit<Machine, 'id' | 'requiredSkills' | 'hasTwoShifts'>[] = [
+const MACHINES: Omit<Machine, 'id' | 'requiredSkills' | 'hasTwoShifts' | 'order'>[] = [
     { name: 'CNC Mill', description: 'Precision milling machine' },
     { name: 'Laser Cutter', description: 'High-power laser for cutting materials' },
     { name: 'Assembly Line 1', description: 'Main assembly line for product finishing' },
@@ -100,7 +100,7 @@ export async function seedDatabase(firestore: Firestore) {
 
         if (machinesSnapshot.empty) {
             console.log('Seeding machines and requirements...');
-            MACHINES.forEach((machine) => {
+            MACHINES.forEach((machine, index) => {
                 const machineId = `machine-${machine.name.replace(/ /g, '-').toLowerCase()}`;
                 const defaults = REQUIREMENT_DEFAULTS[machine.name] || { requiredSkills: [], headcounts: { shift1: 1, shift2: 0 }, hasTwoShifts: false };
                 
@@ -110,6 +110,7 @@ export async function seedDatabase(firestore: Firestore) {
                     id: machineId, 
                     requiredSkills: defaults.requiredSkills,
                     hasTwoShifts: defaults.hasTwoShifts,
+                    order: index,
                 };
                 batch.set(machineRef, machineData);
                 
@@ -126,10 +127,15 @@ export async function seedDatabase(firestore: Firestore) {
             });
         } else {
             console.log('Checking for missing requirements for existing machines...');
-            for (const machineDoc of machinesSnapshot.docs) {
+            for (const [index, machineDoc] of machinesSnapshot.docs.entries()) {
                 const machine = machineDoc.data() as Machine;
                 const defaults = REQUIREMENT_DEFAULTS[machine.name] || { requiredSkills: [], headcounts: { shift1: 1, shift2: 0 }, hasTwoShifts: false };
                 
+                if (machine.order === undefined) {
+                    batch.update(machineDoc.ref, { order: index });
+                    batchHasWrites = true;
+                }
+
                 if (machine.hasTwoShifts === undefined) {
                     batch.update(machineDoc.ref, { hasTwoShifts: defaults.hasTwoShifts });
                     batchHasWrites = true;

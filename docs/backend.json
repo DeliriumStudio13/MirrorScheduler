@@ -29,12 +29,17 @@
         "hasTwoShifts": {
           "type": "boolean",
           "description": "Indicates if the machine operates on a two-shift schedule."
+        },
+        "order": {
+          "type": "number",
+          "description": "The display order of the machine on the schedule."
         }
       },
       "required": [
         "id",
         "name",
-        "requiredSkills"
+        "requiredSkills",
+        "order"
       ]
     },
     "Personnel": {

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCollection, useFirestore, useUser, useMemoFirebase } from '@/firebase';
-import { collection } from 'firebase/firestore';
+import { collection, query, orderBy } from 'firebase/firestore';
 import type { Crew, Machine, Personnel } from '@/lib/types';
 import { Loader2 } from 'lucide-react';
 import AppHeader from '@/components/header';
@@ -26,7 +26,7 @@ export default function CrewsPage() {
   const personnelQuery = useMemoFirebase(() => collection(firestore, 'personnel'), [firestore]);
   const { data: personnel, isLoading: isLoadingPersonnel } = useCollection<Personnel>(personnelQuery);
   
-  const machinesQuery = useMemoFirebase(() => collection(firestore, 'machines'), [firestore]);
+  const machinesQuery = useMemoFirebase(() => query(collection(firestore, 'machines'), orderBy('name')), [firestore]);
   const { data: machines, isLoading: isLoadingMachines } = useCollection<Machine>(machinesQuery);
 
   const isLoading = isLoadingCrews || isLoadingPersonnel || isLoadingMachines;

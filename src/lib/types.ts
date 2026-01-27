@@ -5,6 +5,7 @@ export interface Machine {
   description?: string;
   requiredSkills: string[];
   hasTwoShifts?: boolean;
+  order: number;
 }
 
 export interface Personnel {

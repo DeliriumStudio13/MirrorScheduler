@@ -1,7 +1,7 @@
 'use client';
 
 import { useCollection, useFirestore, useUser, useMemoFirebase } from '@/firebase';
-import { collection } from 'firebase/firestore';
+import { collection, query, orderBy } from 'firebase/firestore';
 import type { Machine } from '@/lib/types';
 import { Loader2 } from 'lucide-react';
 import AppHeader from '@/components/header';
@@ -22,7 +22,7 @@ export default function MachinesPage() {
 
   const machinesQuery = useMemoFirebase(() => {
     if (!firestore) return null;
-    return collection(firestore, 'machines');
+    return query(collection(firestore, 'machines'), orderBy('order'));
   }, [firestore]);
   const { data: machines, isLoading: isLoadingMachines } = useCollection<Machine>(machinesQuery);
 
