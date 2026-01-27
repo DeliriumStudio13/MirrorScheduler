@@ -45,3 +45,12 @@ export type Schedule = {
 };
 
 export type Day = 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat' | 'Sun';
+
+export type Restriction = 'no-clopening';
+
+export interface AutoAssignProfile {
+  id: string;
+  name: string;
+  description: string;
+  restrictions: Restriction[];
+}

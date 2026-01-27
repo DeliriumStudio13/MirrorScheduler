@@ -44,7 +44,6 @@ const skillIcons: { [key: string]: React.ElementType } = {
 export default function Scheduler({ initialMachines, initialPersonnel, initialSchedule, initialRequirements }: SchedulerProps) {
   const [schedule, setSchedule] = useState<Schedule>(initialSchedule);
   const [requirements, setRequirements] = useState<Requirement[]>(initialRequirements);
-  const [isAutoAssigning, setIsAutoAssigning] = useState(false);
   const { toast } = useToast();
   const firestore = useFirestore();
 
@@ -110,14 +109,20 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
     const sourceKey = `${source.machineId}-${source.dayIndex}`;
     
     let isNewAssignment = true;
+    // Remove from old slot
     if (source.machineId !== null && source.dayIndex !== null && newAssignments[sourceKey]) {
       const oldList: Assignment[] = newAssignments[sourceKey];
+      const initialLength = oldList.length;
       newAssignments[sourceKey] = oldList.filter(a => !(a.personnelId === personId && a.shiftIndex === source.shiftIndex));
-      if (oldList.length > newAssignments[sourceKey].length) {
+      if (newAssignments[sourceKey].length === 0) {
+        delete newAssignments[sourceKey];
+      }
+      if (initialLength > (newAssignments[sourceKey]?.length || 0)) {
         isNewAssignment = false;
       }
     }
     
+    // Add to new slot
     if (machineId !== null && dayIndex !== null && shiftIndex !== null) {
       const targetKey = `${machineId}-${dayIndex}`;
       const machine = initialMachines.find(m => m.id === machineId);
@@ -125,7 +130,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
 
       if (!machine || !requirement) return;
 
-      const hasRequiredSkills = machine.requiredSkills.every(skill => person.skills.includes(skill));
+      const hasRequiredSkills = (machine.requiredSkills || []).every(skill => person.skills.includes(skill));
       if (!hasRequiredSkills) {
         toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} does not have the required skills for ${machine.name}.` });
         return;
@@ -217,16 +222,6 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
   }, [firestore]);
 
 
-  const handleAutoAssign = async () => {
-    setIsAutoAssigning(true);
-    
-    setTimeout(() => {
-        toast({ title: 'Auto-Assign Started', description: 'This feature is complex and under development.' });
-        setIsAutoAssigning(false);
-    }, 1000);
-
-  };
-
   const handleClearSchedule = async () => {
     const clearedSchedule = { ...schedule, assignments: {} };
     const originalSchedule = schedule; // Save for potential revert
@@ -279,14 +274,6 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
               <p className="text-muted-foreground">Drag & drop personnel to assign them to machines.</p>
             </div>
             <div className='flex items-center gap-2'>
-              <Button onClick={handleAutoAssign} disabled={isAutoAssigning}>
-                {isAutoAssigning ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                ) : (
-                  <Wand2 className="mr-2 h-4 w-4" />
-                )}
-                Auto-Assign
-              </Button>
               <AlertDialog>
                 <AlertDialogTrigger asChild>
                   <Button variant="destructive">

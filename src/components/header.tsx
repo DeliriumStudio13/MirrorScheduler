@@ -25,6 +25,9 @@ export default function AppHeader() {
             <Link href="/skills" passHref>
                 <Button variant="link" className="p-0 text-muted-foreground hover:text-foreground">Skills</Button>
             </Link>
+             <Link href="/auto-assign" passHref>
+                <Button variant="link" className="p-0 text-muted-foreground hover:text-foreground">Auto-Assign</Button>
+            </Link>
           </nav>
         </div>
         <div className="flex flex-1 items-center justify-end space-x-4">

@@ -2,7 +2,7 @@
 'use client';
 
 import { collection, doc, getDocs, setDoc, Firestore, query, where, writeBatch, getDoc, deleteField } from 'firebase/firestore';
-import { Machine, Personnel, Skill, Requirement } from './types';
+import { Machine, Personnel, Skill, Requirement, AutoAssignProfile } from './types';
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError } from '@/firebase/errors';
 
@@ -33,6 +33,14 @@ const SKILLS: Omit<Skill, 'id'>[] = [
     { name: 'safety' },
     { name: 'laser-op' },
     { name: 'assembly' },
+];
+
+const AUTO_ASSIGN_PROFILES: Omit<AutoAssignProfile, 'id'>[] = [
+    { 
+        name: 'Standard Profile', 
+        description: 'Standard assignment with no-clopening rule.',
+        restrictions: ['no-clopening'] 
+    },
 ];
 
 async function seedCollection(firestore: Firestore, collectionName: string, data: any[], idPrefix: string, nameField: string = 'name') {
@@ -76,6 +84,8 @@ async function seedCollection(firestore: Firestore, collectionName: string, data
 export async function seedDatabase(firestore: Firestore) {
     await seedCollection(firestore, 'skills', SKILLS, 'skill');
     await seedCollection(firestore, 'personnel', PERSONNEL, 'personnel');
+    await seedCollection(firestore, 'auto-assign-profiles', AUTO_ASSIGN_PROFILES, 'profile');
+
 
     try {
         const machinesRef = collection(firestore, 'machines');

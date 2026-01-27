@@ -5,8 +5,7 @@
  * anonymously. This facilitates a collaborative environment where any authorized team member can
  * manage scheduling data.
  *
- * Data Structure: The data is organized into six distinct, top-level collections:
- * /machines, /personnel, /requirements, /assignments, /schedules, and /skills. This flat structure
+ * Data Structure: The data is organized into distinct, top-level collections. This flat structure
  * segregates different data types, simplifying security rules and queries.
  *
  * Key Security Decisions:
@@ -67,10 +66,6 @@ service cloud.firestore {
 
     /**
      * @description Controls access to machine data. All authenticated users can read and manage this data.
-     * @path /machines/{machineId}
-     * @allow (create) An authenticated user creates a new machine document.
-     * @deny (get) An unauthenticated user attempts to read a machine document.
-     * @principle Grants full access to authenticated users for a shared, non-sensitive resource.
      */
     match /machines/{machineId} {
       allow get, list: if request.auth != null;
@@ -81,10 +76,6 @@ service cloud.firestore {
 
     /**
      * @description Controls access to personnel data. All authenticated users can read and manage this data.
-     * @path /personnel/{personnelId}
-     * @allow (list) An authenticated user lists all personnel.
-     * @deny (update) An unauthenticated user attempts to modify a personnel document.
-     * @principle Grants full access to authenticated users for a shared, non-sensitive resource.
      */
     match /personnel/{personnelId} {
       allow get, list: if request.auth != null;
@@ -94,11 +85,7 @@ service cloud.firestore {
     }
 
     /**
-     * @description Controls access to scheduling requirements. This collection is not used in the current app.
-     * @path /requirements/{requirementId}
-     * @allow (get) An authenticated user reads a specific requirement.
-     * @deny (create) An unauthenticated user attempts to create a new requirement.
-     * @principle Grants full access to authenticated users for managing operational data.
+     * @description Controls access to scheduling requirements.
      */
     match /requirements/{requirementId} {
       allow get, list: if request.auth != null;
@@ -108,11 +95,7 @@ service cloud.firestore {
     }
 
     /**
-     * @description Controls access to personnel assignments. This collection is not used in the current app.
-     * @path /assignments/{assignmentId}
-     * @allow (delete) An authenticated user deletes an assignment.
-     * @deny (list) An unauthenticated user attempts to list assignments.
-     * @principle Grants full access to authenticated users for managing operational data.
+     * @description Controls access to personnel assignments.
      */
     match /assignments/{assignmentId} {
       allow get, list: if request.auth != null;
@@ -123,10 +106,6 @@ service cloud.firestore {
 
     /**
      * @description Controls access to the weekly schedules. All authenticated users can manage schedules.
-     * @path /schedules/{scheduleId}
-     * @allow (get) An authenticated user reads a weekly schedule.
-     * @deny (create) An unauthenticated user attempts to create a new schedule.
-     * @principle Grants full access to authenticated users for managing core scheduling data.
      */
     match /schedules/{scheduleId} {
       allow get, list: if request.auth != null;
@@ -137,14 +116,20 @@ service cloud.firestore {
     
     /**
      * @description Controls access to the skills list. All authenticated users can manage skills.
-     * @path /skills/{skillId}
-     * @allow (list) An authenticated user can list all available skills.
-     * @deny (create) An unauthenticated user attempts to create a new skill.
-     * @principle Grants full access to authenticated users for managing global application data.
      */
     match /skills/{skillId} {
       allow get, list: if request.auth != null;
       allow create: if request.auth != null && isConsistentId(skillId);
+      allow update: if request.auth != null && isExistingDoc() && isImmutableId();
+      allow delete: if request.auth != null && isExistingDoc();
+    }
+
+     /**
+     * @description Controls access to auto-assigner profiles. All authenticated users can manage them.
+     */
+    match /auto-assign-profiles/{profileId} {
+      allow get, list: if request.auth != null;
+      allow create: if request.auth != null && isConsistentId(profileId);
       allow update: if request.auth != null && isExistingDoc() && isImmutableId();
       allow delete: if request.auth != null && isExistingDoc();
     }
