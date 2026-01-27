@@ -24,11 +24,16 @@ export default function WeeklyGrid({ machines, days, schedule, personnelMap, ski
 
     const getAssignedCountForDay = (dayIndex: number) => {
         const assignedIds = new Set<string>();
+        if (!schedule || !schedule.assignments) {
+            return 0;
+        }
         Object.entries(schedule.assignments).forEach(([key, personnelList]) => {
             const parts = key.split('-');
             const keyDayIndex = parseInt(parts[parts.length - 1], 10);
             if (keyDayIndex === dayIndex) {
-                personnelList.forEach(id => assignedIds.add(id));
+                if (Array.isArray(personnelList)) {
+                    personnelList.forEach(id => assignedIds.add(id));
+                }
             }
         });
         return assignedIds.size;
