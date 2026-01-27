@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAuth } from '@/lib/hooks/use-auth';
+import { useUser } from '@/firebase';
 import { getMachines, getPersonnel, getSchedule, seedDatabase } from '@/lib/actions';
 import type { Machine, Personnel, Schedule } from '@/lib/types';
 import Scheduler from '@/components/scheduler';
@@ -10,7 +10,7 @@ import { Loader2 } from 'lucide-react';
 import AppHeader from '@/components/header';
 
 export default function Home() {
-  const { user, loading } = useAuth();
+  const { user, isUserLoading: loading } = useUser();
   const router = useRouter();
   const [data, setData] = useState<{
     machines: Machine[];

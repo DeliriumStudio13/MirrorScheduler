@@ -2,12 +2,12 @@
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAuth } from '@/lib/hooks/use-auth';
+import { useUser } from '@/firebase';
 import { LoginForm } from '@/components/login-form';
 import { Loader2, GanttChart } from 'lucide-react';
 
 export default function LoginPage() {
-  const { user, loading } = useAuth();
+  const { user, isUserLoading: loading } = useUser();
   const router = useRouter();
 
   useEffect(() => {

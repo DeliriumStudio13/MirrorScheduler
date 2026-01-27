@@ -1,6 +1,7 @@
 "use client";
 
-import { useAuth } from "@/lib/hooks/use-auth";
+import { useUser, useAuth } from "@/firebase";
+import { signOut as firebaseSignOut } from 'firebase/auth';
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,7 +16,12 @@ import {
 import { Loader2, LogOut, User as UserIcon } from "lucide-react";
 
 export function UserNav() {
-  const { user, loading, signOut } = useAuth();
+  const { user, isUserLoading: loading } = useUser();
+  const auth = useAuth();
+
+  const signOut = async () => {
+    await firebaseSignOut(auth);
+  };
 
   if (loading) {
     return <Loader2 className="h-5 w-5 animate-spin" />;

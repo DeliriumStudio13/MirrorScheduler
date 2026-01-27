@@ -1,7 +1,7 @@
 'use server';
 
 import { collection, doc, getDoc, getDocs, writeBatch, setDoc } from 'firebase/firestore';
-import { getFirebaseInstances } from './firebase-config';
+import { initializeFirebase } from '@/firebase';
 import { Machine, Personnel, Schedule } from './types';
 
 // Seed Data
@@ -21,19 +21,19 @@ const PERSONNEL: Omit<Personnel, 'id'>[] = [
 ];
 
 export async function seedDatabase() {
-    const { db } = getFirebaseInstances();
-    const machinesRef = collection(db, 'machines');
+    const { firestore } = initializeFirebase();
+    const machinesRef = collection(firestore, 'machines');
     const machinesSnapshot = await getDocs(machinesRef);
     if (machinesSnapshot.empty) {
-        const batch = writeBatch(db);
+        const batch = writeBatch(firestore);
         MACHINES.forEach((machine, i) => {
-            const newDocRef = doc(db, 'machines', `machine-${i + 1}`);
-            batch.set(newDocRef, machine);
+            const newDocRef = doc(firestore, 'machines', `machine-${i + 1}`);
+            batch.set(newDocRef, { ...machine, id: `machine-${i + 1}` });
         });
-        const personnelRef = collection(db, 'personnel');
+        const personnelRef = collection(firestore, 'personnel');
         PERSONNEL.forEach((person, i) => {
-            const newDocRef = doc(db, 'personnel', `personnel-${i + 1}`);
-            batch.set(newDocRef, person);
+            const newDocRef = doc(firestore, 'personnel', `personnel-${i + 1}`);
+            batch.set(newDocRef, { ...person, id: `personnel-${i + 1}` });
         });
         await batch.commit();
         console.log('Database seeded successfully.');
@@ -41,23 +41,23 @@ export async function seedDatabase() {
 }
 
 export async function getMachines(): Promise<Machine[]> {
-    const { db } = getFirebaseInstances();
-    const machinesRef = collection(db, 'machines');
+    const { firestore } = initializeFirebase();
+    const machinesRef = collection(firestore, 'machines');
     const snapshot = await getDocs(machinesRef);
     return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Machine));
 }
 
 export async function getPersonnel(): Promise<Personnel[]> {
-    const { db } = getFirebaseInstances();
-    const personnelRef = collection(db, 'personnel');
+    const { firestore } = initializeFirebase();
+    const personnelRef = collection(firestore, 'personnel');
     const snapshot = await getDocs(personnelRef);
     return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Personnel));
 }
 
 export async function getSchedule(weekId?: string): Promise<Schedule | null> {
-    const { db } = getFirebaseInstances();
+    const { firestore } = initializeFirebase();
     const id = weekId || `week-${new Date().getFullYear()}-${new Date().getWeek()}`;
-    const scheduleRef = doc(db, 'schedules', id);
+    const scheduleRef = doc(firestore, 'schedules', id);
     const docSnap = await getDoc(scheduleRef);
 
     if (docSnap.exists()) {
@@ -68,13 +68,13 @@ export async function getSchedule(weekId?: string): Promise<Schedule | null> {
 }
 
 export async function updateAssignment(schedule: Schedule) {
-    const { db } = getFirebaseInstances();
-    const scheduleRef = doc(db, 'schedules', schedule.id);
+    const { firestore } = initializeFirebase();
+    const scheduleRef = doc(firestore, 'schedules', schedule.id);
     await setDoc(scheduleRef, { assignments: schedule.assignments }, { merge: true });
 }
 
 export async function autoAssign(machines: Machine[], allPersonnel: Personnel[], currentSchedule: Schedule): Promise<Schedule> {
-    const { db } = getFirebaseInstances();
+    const { firestore } = initializeFirebase();
     const days = [0, 1, 2, 3, 4]; // Mon-Fri
     const newAssignments = JSON.parse(JSON.stringify(currentSchedule.assignments));
     const activePersonnel = allPersonnel.filter(p => p.isActive);
