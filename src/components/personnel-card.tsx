@@ -28,14 +28,14 @@ export default function PersonnelCard({ person, skillIcons, source }: PersonnelC
       onDragStart={handleDragStart}
       className="cursor-move transition-shadow hover:shadow-lg bg-secondary"
     >
-      <CardHeader className="flex flex-row items-center gap-3 space-y-0 p-2">
-        <Avatar className="h-8 w-8">
+      <CardHeader className="flex flex-row items-center gap-2 space-y-0 p-1">
+        <Avatar className="h-6 w-6">
           <AvatarImage src={avatar?.imageUrl} alt={person.name} data-ai-hint={avatar?.imageHint} />
           <AvatarFallback>{person.name.charAt(0)}</AvatarFallback>
         </Avatar>
         <CardTitle className="text-sm font-medium">{person.name}</CardTitle>
       </CardHeader>
-      <CardContent className="flex flex-wrap gap-1 p-2 pt-0">
+      <CardContent className="flex flex-wrap gap-1 px-1 pb-1 pt-0">
         {person.skills.map(skill => {
           const Icon = skillIcons[skill] || skillIcons.default;
           return (

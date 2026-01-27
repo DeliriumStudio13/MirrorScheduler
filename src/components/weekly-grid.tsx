@@ -21,10 +21,10 @@ const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
 export default function WeeklyGrid({ machines, days, schedule, personnelMap, skillIcons, onDrop }: WeeklyGridProps) {
   return (
     <div className="rounded-lg border overflow-hidden">
-      <Table className="table-fixed w-full">
+      <Table className="w-full">
         <TableHeader>
           <TableRow>
-            <TableHead className="w-[200px]">Machine</TableHead>
+            <TableHead>Machine</TableHead>
             {days.map(day => (
               <TableHead key={day} className="text-center">{day}</TableHead>
             ))}
