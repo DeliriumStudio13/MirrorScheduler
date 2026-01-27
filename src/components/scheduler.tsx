@@ -2,13 +2,15 @@
 
 import { useState, useMemo, useCallback, DragEvent } from 'react';
 import type { Machine, Personnel, Schedule, Day } from '@/lib/types';
-import { autoAssign, updateAssignment } from '@/lib/actions';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
-import { Loader2, Wand2, Wrench, HardHat, CircuitBoard, CheckCircle, XCircle } from 'lucide-react';
+import { Loader2, Wand2, Wrench, HardHat, CircuitBoard } from 'lucide-react';
 import AppHeader from '@/components/header';
 import PersonnelPool from './personnel-pool';
 import WeeklyGrid from './weekly-grid';
+import { useFirestore, errorEmitter, FirestorePermissionError } from '@/firebase';
+import { doc, setDoc } from 'firebase/firestore';
+
 
 const days: Day[] = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
 
@@ -34,6 +36,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
   );
   const [isAutoAssigning, setIsAutoAssigning] = useState(false);
   const { toast } = useToast();
+  const firestore = useFirestore();
 
   const personnelMap = useMemo(() => {
     return personnel.reduce((acc, p) => {
@@ -123,29 +126,86 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
     const newSchedule = { ...schedule, assignments: newAssignments };
     setSchedule(newSchedule);
 
-    try {
-      await updateAssignment(newSchedule);
-      toast({ title: 'Schedule Updated', description: 'Changes have been saved.' });
-    } catch (error) {
-      toast({ variant: 'destructive', title: 'Save Error', description: 'Failed to save changes.' });
-      // Revert UI change
-      setSchedule(schedule);
-    }
-  }, [schedule, personnelMap, machines, toast]);
+    const originalSchedule = schedule;
+    const scheduleRef = doc(firestore, 'schedules', newSchedule.id);
+    setDoc(scheduleRef, { assignments: newSchedule.assignments }, { merge: true })
+      .then(() => {
+        toast({ title: 'Schedule Updated', description: 'Changes have been saved.' });
+      })
+      .catch((serverError) => {
+        // Revert optimistic UI update on error
+        setSchedule(originalSchedule);
+
+        const permissionError = new FirestorePermissionError({
+            path: scheduleRef.path,
+            operation: 'update',
+            requestResourceData: { assignments: newSchedule.assignments },
+        });
+        errorEmitter.emit('permission-error', permissionError);
+      });
+
+  }, [schedule, personnelMap, machines, toast, firestore]);
 
   const handleAutoAssign = async () => {
     setIsAutoAssigning(true);
-    try {
-      const newSchedule = await autoAssign(machines, personnel, schedule);
-      if (newSchedule) {
+    
+    const newAssignments = JSON.parse(JSON.stringify(schedule.assignments));
+    const activePersonnel = personnel.filter(p => p.isActive);
+
+    days.forEach(dayIndex => {
+        let availablePersonnelIds = new Set(activePersonnel.map(p => p.id));
+
+        // Remove personnel already assigned on this day
+        Object.keys(newAssignments).forEach(key => {
+            if (key.endsWith(`-${dayIndex}`)) {
+                newAssignments[key].forEach((personId: string) => {
+                    availablePersonnelIds.delete(personId);
+                });
+            }
+        });
+
+        machines.forEach(machine => {
+            const assignmentKey = `${machine.id}-${dayIndex}`;
+            if (!newAssignments[assignmentKey]) {
+                newAssignments[assignmentKey] = [];
+            }
+
+            const needed = machine.headcount - newAssignments[assignmentKey].length;
+            if (needed <= 0) return;
+
+            const eligiblePersonnel = Array.from(availablePersonnelIds)
+                .map(id => personnel.find(p => p.id === id)!)
+                .filter(p => machine.requiredSkills.every(skill => p.skills.includes(skill)));
+
+            for (let i = 0; i < needed && eligiblePersonnel.length > 0; i++) {
+                const personToAssign = eligiblePersonnel.shift();
+                if (personToAssign) {
+                    newAssignments[assignmentKey].push(personToAssign.id);
+                    availablePersonnelIds.delete(personToAssign.id);
+                }
+            }
+        });
+    });
+
+    const newSchedule = { ...schedule, assignments: newAssignments };
+    const scheduleRef = doc(firestore, 'schedules', newSchedule.id);
+
+    setDoc(scheduleRef, { assignments: newSchedule.assignments }, { merge: true })
+      .then(() => {
         setSchedule(newSchedule);
         toast({ title: 'Auto-Assign Complete', description: 'Schedule has been filled automatically.' });
-      }
-    } catch (error) {
-      toast({ variant: 'destructive', title: 'Auto-Assign Failed', description: 'Could not complete auto-assignment.' });
-    } finally {
-      setIsAutoAssigning(false);
-    }
+      })
+      .catch((serverError) => {
+        const permissionError = new FirestorePermissionError({
+            path: scheduleRef.path,
+            operation: 'update',
+            requestResourceData: { assignments: newSchedule.assignments },
+        });
+        errorEmitter.emit('permission-error', permissionError);
+      })
+      .finally(() => {
+        setIsAutoAssigning(false);
+      });
   };
 
   return (
