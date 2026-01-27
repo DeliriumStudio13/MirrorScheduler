@@ -1,15 +1,25 @@
 import { UserNav } from "@/components/user-nav";
 import { Icons } from "@/components/icons";
+import Link from "next/link";
+import { Button } from "./ui/button";
 
 export default function AppHeader() {
   return (
     <header className="sticky top-0 z-40 w-full border-b bg-background">
       <div className="container flex h-16 items-center space-x-4 sm:justify-between sm:space-x-0">
-        <div className="flex gap-6 md:gap-10">
+        <div className="flex items-center gap-6 md:gap-10">
           <a href="/" className="flex items-center space-x-2">
             <Icons.logo className="h-6 w-6 text-primary" />
             <span className="inline-block font-bold font-headline text-lg">StaffPlan</span>
           </a>
+          <nav className="hidden gap-4 md:flex">
+            <Link href="/" passHref>
+                <Button variant="link" className="p-0 text-muted-foreground hover:text-foreground">Schedule</Button>
+            </Link>
+            <Link href="/personnel" passHref>
+                <Button variant="link" className="p-0 text-muted-foreground hover:text-foreground">Personnel</Button>
+            </Link>
+          </nav>
         </div>
         <div className="flex flex-1 items-center justify-end space-x-4">
           <nav className="flex items-center space-x-1">
