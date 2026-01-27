@@ -129,6 +129,26 @@
         "machineId",
         "day"
       ]
+    },
+    "Schedule": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Schedule",
+      "type": "object",
+      "description": "Represents the weekly schedule of assignments.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the schedule, typically in the format 'week-YYYY-WW'."
+        },
+        "assignments": {
+          "type": "object",
+          "description": "A map where keys are 'machineId-dayIndex' and values are arrays of personnel IDs."
+        }
+      },
+      "required": [
+        "id",
+        "assignments"
+      ]
     }
   },
   "auth": {
@@ -199,6 +219,22 @@
             {
               "name": "assignmentId",
               "description": "Unique identifier for the assignment."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/schedules/{scheduleId}",
+        "definition": {
+          "entityName": "Schedule",
+          "schema": {
+            "$ref": "#/backend/entities/Schedule"
+          },
+          "description": "Stores the weekly schedules of personnel assignments.",
+          "params": [
+            {
+              "name": "scheduleId",
+              "description": "Unique identifier for the schedule."
             }
           ]
         }

@@ -5,9 +5,9 @@
  * anonymously. This facilitates a collaborative environment where any authorized team member can
  * manage scheduling data.
  *
- * Data Structure: The data is organized into four distinct, top-level collections:
- * /machines, /personnel, /requirements, and /assignments. This flat structure segregates
- * different data types, simplifying security rules and queries.
+ * Data Structure: The data is organized into five distinct, top-level collections:
+ * /machines, /personnel, /requirements, /assignments, and /schedules. This flat structure
+ * segregates different data types, simplifying security rules and queries.
  *
  * Key Security Decisions:
  * - Authenticated-Only Access: All operations (read and write) across all collections are
@@ -94,7 +94,7 @@ service cloud.firestore {
     }
 
     /**
-     * @description Controls access to scheduling requirements. All authenticated users can read and manage this data.
+     * @description Controls access to scheduling requirements. This collection is not used in the current app.
      * @path /requirements/{requirementId}
      * @allow (get) An authenticated user reads a specific requirement.
      * @deny (create) An unauthenticated user attempts to create a new requirement.
@@ -108,7 +108,7 @@ service cloud.firestore {
     }
 
     /**
-     * @description Controls access to personnel assignments. All authenticated users can read and manage this data.
+     * @description Controls access to personnel assignments. This collection is not used in the current app.
      * @path /assignments/{assignmentId}
      * @allow (delete) An authenticated user deletes an assignment.
      * @deny (list) An unauthenticated user attempts to list assignments.
@@ -117,6 +117,20 @@ service cloud.firestore {
     match /assignments/{assignmentId} {
       allow get, list: if isSignedIn();
       allow create: if isSignedIn() && isConsistentId(assignmentId);
+      allow update: if isSignedIn() && isExistingDoc() && isImmutableId();
+      allow delete: if isSignedIn() && isExistingDoc();
+    }
+
+    /**
+     * @description Controls access to the weekly schedules. All authenticated users can manage schedules.
+     * @path /schedules/{scheduleId}
+     * @allow (get) An authenticated user reads a weekly schedule.
+     * @deny (create) An unauthenticated user attempts to create a new schedule.
+     * @principle Grants full access to authenticated users for managing core scheduling data.
+     */
+    match /schedules/{scheduleId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() && isConsistentId(scheduleId);
       allow update: if isSignedIn() && isExistingDoc() && isImmutableId();
       allow delete: if isSignedIn() && isExistingDoc();
     }

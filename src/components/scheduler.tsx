@@ -126,7 +126,9 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
 
     const originalSchedule = schedule;
     const scheduleRef = doc(firestore, 'schedules', newSchedule.id);
-    setDoc(scheduleRef, { assignments: newSchedule.assignments }, { merge: true })
+    const writeData = { id: newSchedule.id, assignments: newSchedule.assignments };
+    
+    setDoc(scheduleRef, writeData, { merge: true })
       .then(() => {
         toast({ title: 'Schedule Updated', description: 'Changes have been saved.' });
       })
@@ -137,7 +139,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
         const permissionError = new FirestorePermissionError({
             path: scheduleRef.path,
             operation: 'update',
-            requestResourceData: { assignments: newSchedule.assignments },
+            requestResourceData: writeData,
         });
         errorEmitter.emit('permission-error', permissionError);
       });
@@ -187,8 +189,9 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
 
     const newSchedule = { ...schedule, assignments: newAssignments };
     const scheduleRef = doc(firestore, 'schedules', newSchedule.id);
+    const writeData = { id: newSchedule.id, assignments: newSchedule.assignments };
 
-    setDoc(scheduleRef, { assignments: newSchedule.assignments }, { merge: true })
+    setDoc(scheduleRef, writeData, { merge: true })
       .then(() => {
         setSchedule(newSchedule);
         toast({ title: 'Auto-Assign Complete', description: 'Schedule has been filled automatically.' });
@@ -197,7 +200,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
         const permissionError = new FirestorePermissionError({
             path: scheduleRef.path,
             operation: 'update',
-            requestResourceData: { assignments: newSchedule.assignments },
+            requestResourceData: writeData,
         });
         errorEmitter.emit('permission-error', permissionError);
       })
