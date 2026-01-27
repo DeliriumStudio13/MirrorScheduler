@@ -1,4 +1,4 @@
-"use client";
+'use client';
 
 import { useState, useMemo, useCallback, DragEvent } from 'react';
 import type { Machine, Personnel, Schedule, Day } from '@/lib/types';
@@ -241,6 +241,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
             personnelMap={personnelMap}
             skillIcons={skillIcons}
             onDrop={handleDrop}
+            personnel={personnel}
           />
         </div>
       </main>

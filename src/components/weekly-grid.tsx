@@ -10,6 +10,7 @@ interface WeeklyGridProps {
   schedule: Schedule;
   personnelMap: Record<string, Personnel>;
   skillIcons: { [key: string]: React.ElementType };
+  personnel: Personnel[];
   onDrop: (e: DragEvent<HTMLDivElement>, machineId: string | null, dayIndex: number | null) => void;
 }
 
@@ -18,16 +19,38 @@ const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
   e.dataTransfer.dropEffect = 'move';
 };
 
-export default function WeeklyGrid({ machines, days, schedule, personnelMap, skillIcons, onDrop }: WeeklyGridProps) {
+export default function WeeklyGrid({ machines, days, schedule, personnelMap, skillIcons, personnel, onDrop }: WeeklyGridProps) {
+    const totalActivePersonnel = personnel.filter(p => p.isActive).length;
+
+    const getAssignedCountForDay = (dayIndex: number) => {
+        const assignedIds = new Set<string>();
+        Object.entries(schedule.assignments).forEach(([key, personnelList]) => {
+            const parts = key.split('-');
+            const keyDayIndex = parseInt(parts[parts.length - 1], 10);
+            if (keyDayIndex === dayIndex) {
+                personnelList.forEach(id => assignedIds.add(id));
+            }
+        });
+        return assignedIds.size;
+    };
+
   return (
     <div className="rounded-lg border overflow-hidden">
       <Table className="w-full table-fixed">
         <TableHeader>
           <TableRow>
             <TableHead className="w-[200px]">Machine</TableHead>
-            {days.map(day => (
-              <TableHead key={day} className="text-center">{day}</TableHead>
-            ))}
+            {days.map((day, dayIndex) => {
+                const assignedCount = getAssignedCountForDay(dayIndex);
+                return (
+                    <TableHead key={day} className="text-center">
+                        <div>{day}</div>
+                        <div className="text-xs font-normal text-muted-foreground">
+                            {assignedCount} / {totalActivePersonnel}
+                        </div>
+                    </TableHead>
+                );
+            })}
           </TableRow>
         </TableHeader>
         <TableBody>
