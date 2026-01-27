@@ -1,9 +1,11 @@
-import type { Machine, Personnel, Schedule, Day, Requirement } from '@/lib/types';
+
+import type { Machine, Personnel, Schedule, Day, Requirement, Assignment } from '@/lib/types';
 import { DragEvent, useMemo } from 'react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import PersonnelCard from './personnel-card';
 import { Input } from './ui/input';
+import { Separator } from './ui/separator';
 
 interface WeeklyGridProps {
   machines: Machine[];
@@ -11,9 +13,9 @@ interface WeeklyGridProps {
   schedule: Schedule;
   personnelMap: Record<string, Personnel>;
   skillIcons: { [key: string]: React.ElementType };
-  onDrop: (e: DragEvent<HTMLDivElement>, machineId: string | null, dayIndex: number | null) => void;
+  onDrop: (e: DragEvent<HTMLDivElement>, machineId: string | null, dayIndex: number | null, shiftIndex: 1 | 2 | null) => void;
   requirementsMap: Record<string, Requirement>;
-  onRequirementChange: (requirement: Requirement, newHeadcount: number) => void;
+  onRequirementChange: (requirement: Requirement, newHeadcount: number, shiftIndex: 1 | 2) => void;
 }
 
 const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
@@ -29,17 +31,17 @@ export default function WeeklyGrid({ machines, days, schedule, personnelMap, ski
     if (requirementsMap) {
         Object.values(requirementsMap).forEach(req => {
             if (req && typeof req.dayIndex === 'number' && req.dayIndex >= 0 && req.dayIndex < days.length) {
-                totals[req.dayIndex].required += req.requiredHeadcount || 0;
+                totals[req.dayIndex].required += (req.requiredHeadcounts.shift1 || 0) + (req.requiredHeadcounts.shift2 || 0);
             }
         });
     }
 
     if (schedule && schedule.assignments) {
-        Object.entries(schedule.assignments).forEach(([assignmentKey, assignedIds]) => {
+        Object.entries(schedule.assignments).forEach(([assignmentKey, assignmentsList]) => {
             const dayIndex = parseInt(assignmentKey.split('-').pop() || '-1', 10);
 
-            if (!isNaN(dayIndex) && dayIndex >= 0 && dayIndex < days.length && Array.isArray(assignedIds)) {
-                totals[dayIndex].assigned += assignedIds.length;
+            if (!isNaN(dayIndex) && dayIndex >= 0 && dayIndex < days.length && Array.isArray(assignmentsList)) {
+                totals[dayIndex].assigned += assignmentsList.length;
             }
         });
     }
@@ -86,56 +88,86 @@ export default function WeeklyGrid({ machines, days, schedule, personnelMap, ski
               </TableCell>
               {days.map((day, dayIndex) => {
                 const assignmentKey = `${machine.id}-${dayIndex}`;
-                const assignedIds = schedule.assignments[assignmentKey] || [];
+                const assignmentsForCell: Assignment[] = schedule.assignments[assignmentKey] || [];
                 const requirement = requirementsMap[assignmentKey];
+
                 const usedShiftsMap = new Map<string, number>();
                  if (schedule && schedule.assignments) {
-                    Object.values(schedule.assignments).forEach(personnelList => {
-                        personnelList.forEach(id => {
-                        usedShiftsMap.set(id, (usedShiftsMap.get(id) || 0) + 1);
+                    Object.values(schedule.assignments).forEach(assignmentList => {
+                        assignmentList.forEach(assignment => {
+                          const personId = assignment.personnelId;
+                          usedShiftsMap.set(personId, (usedShiftsMap.get(personId) || 0) + 1);
                         });
                     });
                 }
+                
+                const renderShiftSlot = (shiftIndex: 1 | 2) => {
+                  const assignedToShift = assignmentsForCell.filter(a => a.shiftIndex === shiftIndex).map(a => a.personnelId);
+                  const headcount = shiftIndex === 1 ? requirement?.requiredHeadcounts.shift1 : requirement?.requiredHeadcounts.shift2;
+                  
+                  return (
+                    <div
+                      className="flex-1"
+                      onDrop={(e) => onDrop(e, machine.id, dayIndex, shiftIndex)}
+                      onDragOver={handleDragOver}
+                    >
+                      {requirement && (
+                          <div className="text-muted-foreground flex items-center justify-start gap-2 mb-2 text-xs">
+                              <span>Req:</span>
+                              <Input
+                                  type="number"
+                                  defaultValue={headcount}
+                                  onBlur={(e) => {
+                                      const val = parseInt(e.target.value, 10);
+                                      if(headcount !== val && !isNaN(val)) {
+                                          onRequirementChange(requirement, val, shiftIndex);
+                                      }
+                                  }}
+                                  min={0}
+                                  className="w-12 h-6 text-xs p-1"
+                              />
+                          </div>
+                      )}
+                      <div className="space-y-1 min-h-[60px]">
+                        {assignedToShift.map(personId => {
+                          const person = personnelMap[personId];
+                          return person ? (
+                            <PersonnelCard
+                              key={personId}
+                              person={person}
+                              usedShifts={usedShiftsMap.get(personId) || 0}
+                              skillIcons={skillIcons}
+                              source={{ machineId: machine.id, dayIndex, shiftIndex }}
+                              size="small"
+                            />
+                          ) : null;
+                        })}
+                      </div>
+                    </div>
+                  );
+                }
+
 
                 return (
                   <TableCell
                     key={`${machine.id}-${day}`}
-                    className="align-top p-2"
-                    onDrop={(e) => onDrop(e, machine.id, dayIndex)}
-                    onDragOver={handleDragOver}
+                    className="align-top p-1"
                   >
-                    {requirement && (
-                        <div className="text-muted-foreground flex items-center justify-start gap-2 mb-2 text-xs">
-                            <span>Required:</span>
-                            <Input
-                                type="number"
-                                defaultValue={requirement.requiredHeadcount}
-                                onBlur={(e) => {
-                                    const val = parseInt(e.target.value, 10);
-                                    if(requirement.requiredHeadcount !== val && !isNaN(val)) {
-                                    onRequirementChange(requirement, val);
-                                    }
-                                }}
-                                min={0}
-                                className="w-12 h-6 text-xs p-1"
-                            />
-                        </div>
+                    {machine.hasTwoShifts ? (
+                      <div className="flex flex-col gap-1">
+                        {renderShiftSlot(1)}
+                        <Separator />
+                        {renderShiftSlot(2)}
+                      </div>
+                    ) : (
+                      <div
+                        className="h-full"
+                        onDrop={(e) => onDrop(e, machine.id, dayIndex, 1)}
+                        onDragOver={handleDragOver}
+                      >
+                         {renderShiftSlot(1)}
+                      </div>
                     )}
-                    <div className="space-y-1 min-h-[60px]">
-                      {assignedIds.map(personId => {
-                        const person = personnelMap[personId];
-                        return person ? (
-                          <PersonnelCard
-                            key={personId}
-                            person={person}
-                            usedShifts={usedShiftsMap.get(personId) || 0}
-                            skillIcons={skillIcons}
-                            source={{ machineId: machine.id, dayIndex }}
-                            size="small"
-                          />
-                        ) : null;
-                      })}
-                    </div>
                   </TableCell>
                 );
               })}

@@ -1,8 +1,10 @@
+
 export interface Machine {
   id: string;
   name: string;
   description?: string;
   requiredSkills: string[];
+  hasTwoShifts?: boolean;
 }
 
 export interface Personnel {
@@ -15,7 +17,7 @@ export interface Personnel {
 }
 
 export interface Skill {
-  id: string;
+  id:string;
   name: string;
 }
 
@@ -23,16 +25,23 @@ export interface Requirement {
   id: string;
   machineId: string;
   dayIndex: number;
-  requiredHeadcount: number;
+  requiredHeadcounts: {
+    shift1: number;
+    shift2: number;
+  };
+}
+
+export interface Assignment {
+  personnelId: string;
+  shiftIndex: 1 | 2;
 }
 
 export type Schedule = {
   id: string; // e.g., "2024-W28"
   assignments: {
-    [key: string]: string[]; // key: "machineId-dayIndex", value: array of personnelIds
+    // key: "machineId-dayIndex", value: array of Assignment objects
+    [key: string]: Assignment[];
   };
 };
 
 export type Day = 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat' | 'Sun';
-
-    

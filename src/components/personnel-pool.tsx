@@ -1,3 +1,4 @@
+
 "use client";
 
 import { DragEvent } from 'react';
@@ -10,7 +11,7 @@ import type { Personnel } from '@/lib/types';
 interface PersonnelPoolProps {
   personnelData: (Personnel & { usedShifts: number })[];
   skillIcons: { [key: string]: React.ElementType };
-  onDrop: (e: DragEvent<HTMLDivElement>, machineId: string | null, dayIndex: number | null) => void;
+  onDrop: (e: DragEvent<HTMLDivElement>, machineId: string | null, dayIndex: number | null, shiftIndex: 1 | 2 | null) => void;
 }
 
 export default function PersonnelPool({ personnelData, skillIcons, onDrop }: PersonnelPoolProps) {
@@ -22,7 +23,7 @@ export default function PersonnelPool({ personnelData, skillIcons, onDrop }: Per
   return (
     <aside
       className="flex h-full w-full max-w-xs flex-col border-r bg-card"
-      onDrop={(e) => onDrop(e, null, null)}
+      onDrop={(e) => onDrop(e, null, null, null)}
       onDragOver={handleDragOver}
     >
       <div className="p-4">
@@ -42,7 +43,7 @@ export default function PersonnelPool({ personnelData, skillIcons, onDrop }: Per
                 person={p}
                 usedShifts={p.usedShifts}
                 skillIcons={skillIcons}
-                source={{ machineId: null, dayIndex: null }}
+                source={{ machineId: null, dayIndex: null, shiftIndex: null }}
               />
             ))
           ) : (

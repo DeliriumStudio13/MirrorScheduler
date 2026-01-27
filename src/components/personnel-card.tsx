@@ -1,3 +1,4 @@
+
 'use client';
 
 import { DragEvent } from 'react';
@@ -12,7 +13,7 @@ interface PersonnelCardProps {
   person: Personnel;
   usedShifts: number;
   skillIcons: { [key: string]: React.ElementType };
-  source: { machineId: string | null; dayIndex: number | null };
+  source: { machineId: string | null; dayIndex: number | null; shiftIndex: 1 | 2 | null };
   size?: 'default' | 'small';
 }
 

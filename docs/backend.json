@@ -1,3 +1,4 @@
+
 {
   "entities": {
     "Machine": {
@@ -24,6 +25,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "hasTwoShifts": {
+          "type": "boolean",
+          "description": "Indicates if the machine operates on a two-shift schedule."
         }
       },
       "required": [
@@ -83,16 +88,28 @@
           "type": "number",
           "description": "The index of the day for which the requirement is specified (0=Mon, 1=Tue, etc.)."
         },
-        "requiredHeadcount": {
-          "type": "number",
-          "description": "The number of personnel required for the machine on the specified day."
+        "requiredHeadcounts": {
+          "type": "object",
+          "description": "The number of personnel required for each shift on the specified day.",
+          "properties": {
+            "shift1": {
+              "type": "number"
+            },
+            "shift2": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "shift1",
+            "shift2"
+          ]
         }
       },
       "required": [
         "id",
         "machineId",
         "dayIndex",
-        "requiredHeadcount"
+        "requiredHeadcounts"
       ]
     },
     "Assignment": {
@@ -120,6 +137,11 @@
         "day": {
           "type": "string",
           "description": "The day of the assignment. Denormalized from Requirement for query performance."
+        },
+        "shiftIndex": {
+          "type": "number",
+          "enum": [1, 2],
+          "description": "The shift number (1 or 2) the personnel is assigned to."
         }
       },
       "required": [
@@ -127,7 +149,8 @@
         "personnelId",
         "requirementId",
         "machineId",
-        "day"
+        "day",
+        "shiftIndex"
       ]
     },
     "Schedule": {
@@ -142,7 +165,23 @@
         },
         "assignments": {
           "type": "object",
-          "description": "A map where keys are 'machineId-dayIndex' and values are arrays of personnel IDs."
+          "description": "A map where keys are 'machineId-dayIndex' and values are arrays of assignment objects, each containing a personnelId and a shiftIndex.",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "personnelId": {
+                  "type": "string"
+                },
+                "shiftIndex": {
+                  "type": "number",
+                  "enum": [1, 2]
+                }
+              },
+              "required": ["personnelId", "shiftIndex"]
+            }
+          }
         }
       },
       "required": [
@@ -279,5 +318,3 @@
     "reasoning": "The Firestore structure is designed to support the StaffPlan application's core features, focusing on security, scalability, and ease of querying.  Authorization Independence is achieved via path-based ownership for user-related data and denormalization of Machine name and description on Requirements.  Segregation is used to keep different data types (machines, personnel, requirements, and assignments) in separate collections with clearly defined security postures. This design will ensure no get() calls will be required in the rules.\n\nThe structure facilitates QAPs (Rules are not Filters) by:\n\n1.  **Machines**: Machines do not require authorization, so it can be queried.\n2.  **Personnel**: Personnel information does not require authorization, so it can be queried.\n3.  **Requirements**: Requirements are denormalized with Machine data, making it easy to query.\n4.  **Assignments**: Assignments are related to personnel but also include denormalized Machine and day data. Thus, filtering can be achieved without complex rules that prevent listing all records."
   }
 }
-
-    

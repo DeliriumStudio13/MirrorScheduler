@@ -1,21 +1,23 @@
+
 'use client';
 
-import { collection, doc, getDocs, setDoc, Firestore, query, where, writeBatch } from 'firebase/firestore';
+import { collection, doc, getDocs, setDoc, Firestore, query, where, writeBatch, getDoc } from 'firebase/firestore';
 import { Machine, Personnel, Skill, Requirement } from './types';
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError } from '@/firebase/errors';
 
-const MACHINES: Omit<Machine, 'id' | 'requiredSkills'>[] = [
+const MACHINES: Omit<Machine, 'id' | 'requiredSkills' | 'hasTwoShifts'>[] = [
     { name: 'CNC Mill', description: 'Precision milling machine' },
     { name: 'Laser Cutter', description: 'High-power laser for cutting materials' },
     { name: 'Assembly Line 1', description: 'Main assembly line for product finishing' },
 ];
 
-const REQUIREMENT_DEFAULTS: { [key: string]: { requiredSkills: string[], headcount: number } } = {
-    'CNC Mill': { requiredSkills: ['milling', 'safety'], headcount: 2 },
-    'Laser Cutter': { requiredSkills: ['laser-op', 'safety'], headcount: 1 },
-    'Assembly Line 1': { requiredSkills: ['assembly'], headcount: 3 },
+const REQUIREMENT_DEFAULTS: { [key: string]: { requiredSkills: string[], headcounts: { shift1: number, shift2: number }, hasTwoShifts: boolean } } = {
+    'CNC Mill':        { requiredSkills: ['milling', 'safety'], headcounts: { shift1: 2, shift2: 0 }, hasTwoShifts: false },
+    'Laser Cutter':    { requiredSkills: ['laser-op', 'safety'], headcounts: { shift1: 1, shift2: 0 }, hasTwoShifts: false },
+    'Assembly Line 1': { requiredSkills: ['assembly'],          headcounts: { shift1: 2, shift2: 1 }, hasTwoShifts: true },
 };
+
 
 const PERSONNEL: Omit<Personnel, 'id'>[] = [
     { name: 'John Doe', skills: ['milling', 'safety', 'assembly'], isActive: true, shifts: 5 },
@@ -48,7 +50,6 @@ async function seedCollection(firestore: Firestore, collectionName: string, data
             });
             await batch.commit();
         } else {
-             // Check if existing documents have the new `shifts` property
              if (collectionName === 'personnel') {
                 const batch = writeBatch(firestore);
                 let needsUpdate = false;
@@ -80,18 +81,20 @@ export async function seedDatabase(firestore: Firestore) {
         const machinesRef = collection(firestore, 'machines');
         const machinesSnapshot = await getDocs(machinesRef);
         const batch = writeBatch(firestore);
+        let batchHasWrites = false;
 
         if (machinesSnapshot.empty) {
             console.log('Seeding machines and requirements...');
             MACHINES.forEach((machine) => {
                 const machineId = `machine-${machine.name.replace(/ /g, '-').toLowerCase()}`;
-                const defaults = REQUIREMENT_DEFAULTS[machine.name] || { requiredSkills: [], headcount: 1 };
+                const defaults = REQUIREMENT_DEFAULTS[machine.name] || { requiredSkills: [], headcounts: { shift1: 1, shift2: 0 }, hasTwoShifts: false };
                 
                 const machineRef = doc(machinesRef, machineId);
                 const machineData: Machine = { 
                     ...machine, 
                     id: machineId, 
-                    requiredSkills: defaults.requiredSkills 
+                    requiredSkills: defaults.requiredSkills,
+                    hasTwoShifts: defaults.hasTwoShifts,
                 };
                 batch.set(machineRef, machineData);
                 
@@ -100,43 +103,57 @@ export async function seedDatabase(firestore: Firestore) {
                     const reqRef = doc(firestore, 'requirements', reqId);
                     const reqData: Requirement = {
                         id: reqId, machineId: machineId, dayIndex: dayIdx,
-                        requiredHeadcount: defaults.headcount,
+                        requiredHeadcounts: defaults.headcounts,
                     };
                     batch.set(reqRef, reqData);
                 }
+                batchHasWrites = true;
             });
         } else {
             console.log('Checking for missing requirements for existing machines...');
             for (const machineDoc of machinesSnapshot.docs) {
                 const machine = machineDoc.data() as Machine;
+                const defaults = REQUIREMENT_DEFAULTS[machine.name] || { requiredSkills: [], headcounts: { shift1: 1, shift2: 0 }, hasTwoShifts: false };
                 
+                if (machine.hasTwoShifts === undefined) {
+                    batch.update(machineDoc.ref, { hasTwoShifts: defaults.hasTwoShifts });
+                    batchHasWrites = true;
+                }
                 if (!machine.requiredSkills) {
-                    const defaults = REQUIREMENT_DEFAULTS[machine.name] || { requiredSkills: [], headcount: 1 };
                     batch.update(machineDoc.ref, { requiredSkills: defaults.requiredSkills });
+                    batchHasWrites = true;
                 }
 
-                const reqQuery = query(collection(firestore, 'requirements'), where('machineId', '==', machine.id));
-                const reqSnapshot = await getDocs(reqQuery);
-                
-                if (reqSnapshot.docs.length < 5) { // Check if requirements are missing for any day
-                    console.log(`Seeding missing requirements for: ${machine.name}`);
-                    const defaults = REQUIREMENT_DEFAULTS[machine.name] || { requiredSkills: [], headcount: 1 };
-                    const existingDays = new Set(reqSnapshot.docs.map(d => d.data().dayIndex));
-                    for (let dayIdx = 0; dayIdx < 5; dayIdx++) {
-                        if (!existingDays.has(dayIdx)) {
-                            const reqId = `req-${machine.id}-${dayIdx}`;
-                            const reqRef = doc(firestore, 'requirements', reqId);
-                            const reqData: Requirement = {
-                                id: reqId, machineId: machine.id, dayIndex: dayIdx,
-                                requiredHeadcount: defaults.headcount,
-                            };
-                            batch.set(reqRef, reqData);
+                for (let dayIdx = 0; dayIdx < 5; dayIdx++) {
+                    const reqId = `req-${machine.id}-${dayIdx}`;
+                    const reqRef = doc(firestore, 'requirements', reqId);
+                    const reqDoc = await getDoc(reqRef);
+
+                    if (!reqDoc.exists()) {
+                         console.log(`Seeding missing requirement for: ${machine.name} on day ${dayIdx}`);
+                         const reqData: Requirement = {
+                            id: reqId, machineId: machine.id, dayIndex: dayIdx,
+                            requiredHeadcounts: defaults.headcounts,
+                        };
+                        batch.set(reqRef, reqData);
+                        batchHasWrites = true;
+                    } else {
+                        const reqData = reqDoc.data() as any;
+                        if (reqData.requiredHeadcount !== undefined) {
+                            console.log(`Migrating requirement for: ${machine.name} on day ${dayIdx}`);
+                            batch.update(reqRef, {
+                                requiredHeadcounts: { shift1: reqData.requiredHeadcount, shift2: 0 },
+                                requiredHeadcount: undefined // Or use deleteField()
+                            });
+                            batchHasWrites = true;
                         }
                     }
                 }
             }
         }
-        await batch.commit();
+        if (batchHasWrites) {
+            await batch.commit();
+        }
 
     } catch (e) {
         const path = (e as any)?.permissionError?.request?.path || '/machines';

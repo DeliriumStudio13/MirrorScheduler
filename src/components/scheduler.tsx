@@ -1,7 +1,8 @@
+
 'use client';
 
 import { useState, useMemo, useCallback, DragEvent, useEffect } from 'react';
-import type { Machine, Personnel, Schedule, Day, Requirement } from '@/lib/types';
+import type { Machine, Personnel, Schedule, Day, Requirement, Assignment } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Loader2, Wand2, Trash2 } from 'lucide-react';
@@ -73,9 +74,10 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
   const personnelWithShiftCounts = useMemo(() => {
     const usedShiftsMap = new Map<string, number>();
     if (schedule && schedule.assignments) {
-      Object.values(schedule.assignments).forEach(personnelList => {
-        personnelList.forEach(id => {
-          usedShiftsMap.set(id, (usedShiftsMap.get(id) || 0) + 1);
+      Object.values(schedule.assignments).forEach(assignmentList => {
+        assignmentList.forEach(assignment => {
+          const personId = assignment.personnelId;
+          usedShiftsMap.set(personId, (usedShiftsMap.get(personId) || 0) + 1);
         });
       });
     }
@@ -89,7 +91,8 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
   const handleDrop = useCallback(async (
     e: DragEvent<HTMLDivElement>,
     machineId: string | null,
-    dayIndex: number | null
+    dayIndex: number | null,
+    shiftIndex: 1 | 2 | null
   ) => {
     e.preventDefault();
     const personId = e.dataTransfer.getData('personId');
@@ -108,14 +111,14 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
     
     let isNewAssignment = true;
     if (source.machineId !== null && source.dayIndex !== null && newAssignments[sourceKey]) {
-      const oldList = newAssignments[sourceKey];
-      newAssignments[sourceKey] = oldList.filter(id => id !== personId);
+      const oldList: Assignment[] = newAssignments[sourceKey];
+      newAssignments[sourceKey] = oldList.filter(a => !(a.personnelId === personId && a.shiftIndex === source.shiftIndex));
       if (oldList.length > newAssignments[sourceKey].length) {
-        isNewAssignment = false; // It was a move, not a new assignment
+        isNewAssignment = false;
       }
     }
     
-    if (machineId !== null && dayIndex !== null) {
+    if (machineId !== null && dayIndex !== null && shiftIndex !== null) {
       const targetKey = `${machineId}-${dayIndex}`;
       const machine = initialMachines.find(m => m.id === machineId);
       const requirement = requirementsMap[targetKey];
@@ -128,10 +131,9 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
         return;
       }
 
-      // Check if person is already assigned somewhere else on the same day (if it's a new assignment)
-      const alreadyAssignedOnDay = Object.entries(newAssignments).some(([key, pIds]) => {
+      const alreadyAssignedOnDay = Object.entries(newAssignments).some(([key, assignmentsList]) => {
         const keyDay = parseInt(key.split('-').pop() || '-1', 10);
-        return keyDay === dayIndex && pIds.includes(personId);
+        return keyDay === dayIndex && (assignmentsList as Assignment[]).some(a => a.personnelId === personId);
       });
 
       if (alreadyAssignedOnDay) {
@@ -139,7 +141,6 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
         return;
       }
 
-      // Check if adding a new shift exceeds the person's limit
       if (isNewAssignment) {
         const usedShifts = personnelWithShiftCounts.find(p => p.id === personId)?.usedShifts || 0;
         if (usedShifts >= person.shifts) {
@@ -151,12 +152,17 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
       if (!newAssignments[targetKey]) {
         newAssignments[targetKey] = [];
       }
-      if (newAssignments[targetKey].length >= requirement.requiredHeadcount) {
-        toast({ variant: 'destructive', title: 'Assignment Error', description: `${machine.name} is already at full capacity for ${days[dayIndex]}.` });
+
+      const assignmentsInSlot: Assignment[] = newAssignments[targetKey] || [];
+      const requiredCount = shiftIndex === 1 ? requirement.requiredHeadcounts.shift1 : requirement.requiredHeadcounts.shift2;
+      const currentCountInShift = assignmentsInSlot.filter(a => a.shiftIndex === shiftIndex).length;
+
+      if (currentCountInShift >= requiredCount) {
+        toast({ variant: 'destructive', title: 'Assignment Error', description: `${machine.name} is already at full capacity for this shift.` });
         return;
       }
 
-      newAssignments[targetKey].push(personId);
+      newAssignments[targetKey].push({ personnelId, shiftIndex });
     }
 
     const newSchedule = { ...schedule, assignments: newAssignments };
@@ -183,21 +189,27 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
 
   }, [schedule, personnelMap, initialMachines, toast, firestore, requirementsMap, personnelWithShiftCounts]);
 
-  const handleRequirementChange = useCallback((requirement: Requirement, newHeadcount: number) => {
+  const handleRequirementChange = useCallback((requirement: Requirement, newHeadcount: number, shiftIndex: 1 | 2) => {
     if (isNaN(newHeadcount) || newHeadcount < 0) return;
     
-    const updatedRequirement = { ...requirement, requiredHeadcount: newHeadcount };
+    const newHeadcounts = { ...requirement.requiredHeadcounts };
+    if(shiftIndex === 1) {
+        newHeadcounts.shift1 = newHeadcount;
+    } else {
+        newHeadcounts.shift2 = newHeadcount;
+    }
+    const updatedRequirement = { ...requirement, requiredHeadcounts: newHeadcounts };
     
     setRequirements(prev => prev.map(r => r.id === requirement.id ? updatedRequirement : r));
 
     const reqRef = doc(firestore, 'requirements', requirement.id);
-    setDoc(reqRef, { requiredHeadcount: newHeadcount }, { merge: true })
+    setDoc(reqRef, { requiredHeadcounts: newHeadcounts }, { merge: true })
         .catch(serverError => {
             setRequirements(prev => prev.map(r => r.id === requirement.id ? requirement : r)); // revert
             const permissionError = new FirestorePermissionError({
                 path: reqRef.path,
                 operation: 'update',
-                requestResourceData: { requiredHeadcount: newHeadcount },
+                requestResourceData: { requiredHeadcounts: newHeadcounts },
             });
             errorEmitter.emit('permission-error', permissionError);
         });
@@ -208,8 +220,6 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
   const handleAutoAssign = async () => {
     setIsAutoAssigning(true);
     
-    // This is a complex logic, for now we will just show a toast.
-    // A full implementation would require a sophisticated algorithm.
     setTimeout(() => {
         toast({ title: 'Auto-Assign Started', description: 'This feature is complex and under development.' });
         setIsAutoAssigning(false);

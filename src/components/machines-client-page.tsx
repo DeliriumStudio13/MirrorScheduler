@@ -1,3 +1,4 @@
+
 'use client';
 
 import { useState } from 'react';
@@ -44,11 +45,13 @@ import {
 import { getWeekNumber } from '@/lib/utils';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
 
 const machineSchema = z.object({
   name: z.string().min(2, { message: 'Name must be at least 2 characters.' }),
   description: z.string().optional(),
   requiredSkills: z.array(z.string()).optional(),
+  hasTwoShifts: z.boolean().optional(),
 });
 
 function MachineForm({
@@ -73,6 +76,7 @@ function MachineForm({
       name: '',
       description: '',
       requiredSkills: [],
+      hasTwoShifts: false,
     },
   });
 
@@ -96,7 +100,7 @@ function MachineForm({
       // Create new machine
       const collectionRef = collection(firestore, 'machines');
       const newDocRef = doc(collectionRef); // auto-generate ID
-      machineData = { ...data, id: newDocRef.id, requiredSkills: data.requiredSkills || [] };
+      machineData = { ...data, id: newDocRef.id, requiredSkills: data.requiredSkills || [], hasTwoShifts: data.hasTwoShifts || false };
 
       setDoc(newDocRef, machineData).catch((serverError) => {
           const permissionError = new FirestorePermissionError({
@@ -152,6 +156,16 @@ function MachineForm({
             ))}
         </div>
       </div>
+      <div className="flex items-center space-x-2 pt-2">
+        <Controller
+          name="hasTwoShifts"
+          control={control}
+          render={({ field }) => (
+            <Switch id="hasTwoShifts" checked={field.value} onCheckedChange={field.onChange} />
+          )}
+        />
+        <Label htmlFor="hasTwoShifts">Two Shifts</Label>
+      </div>
       <DialogFooter className='pt-4'>
         <DialogClose asChild>
             <Button type="button" variant="secondary">Cancel</Button>
@@ -184,6 +198,19 @@ export function MachinesClientPage({ initialMachines }: { initialMachines: Machi
         setIsDialogOpen(true);
     };
 
+    const handleFieldChange = (machine: Machine, field: 'hasTwoShifts', value: boolean) => {
+        const docRef = doc(firestore, 'machines', machine.id);
+        const updatedData = { [field]: value };
+        setDoc(docRef, updatedData, { merge: true }).catch((serverError) => {
+            const permissionError = new FirestorePermissionError({
+                path: docRef.path,
+                operation: 'update',
+                requestResourceData: updatedData,
+            });
+            errorEmitter.emit('permission-error', permissionError);
+        });
+    }
+
     const handleDelete = async (machineId: string) => {
         const batch = writeBatch(firestore);
 
@@ -196,11 +223,8 @@ export function MachinesClientPage({ initialMachines }: { initialMachines: Machi
         const reqSnapshot = await getDocs(reqQuery);
         reqSnapshot.forEach(doc => batch.delete(doc.ref));
 
-        // 3. Unschedule personnel from this machine in the current week's schedule
-        const scheduleId = `week-${new Date().getFullYear()}-${getWeekNumber(new Date())}`;
-        const scheduleRef = doc(firestore, 'schedules', scheduleId);
+        // 3. Unschedule personnel from this machine in all schedules
         const schedulesSnap = await getDocs(query(collection(firestore, 'schedules')));
-
         schedulesSnap.forEach(scheduleDoc => {
             const schedule = scheduleDoc.data() as Schedule;
             const newAssignments = { ...schedule.assignments };
@@ -276,6 +300,7 @@ export function MachinesClientPage({ initialMachines }: { initialMachines: Machi
                                 <TableHead>Name</TableHead>
                                 <TableHead>Description</TableHead>
                                 <TableHead>Required Skills</TableHead>
+                                <TableHead>Two Shifts</TableHead>
                                 <TableHead className="w-[120px] text-right">Actions</TableHead>
                             </TableRow>
                         </TableHeader>
@@ -290,6 +315,12 @@ export function MachinesClientPage({ initialMachines }: { initialMachines: Machi
                                                 <Badge key={skill} variant="secondary">{skill}</Badge>
                                             ))}
                                         </div>
+                                    </TableCell>
+                                    <TableCell>
+                                        <Switch
+                                            checked={machine.hasTwoShifts || false}
+                                            onCheckedChange={(checked) => handleFieldChange(machine, 'hasTwoShifts', checked)}
+                                        />
                                     </TableCell>
                                     <TableCell className="text-right">
                                         <Button variant="ghost" size="icon" onClick={() => handleEdit(machine)}>
@@ -326,5 +357,3 @@ export function MachinesClientPage({ initialMachines }: { initialMachines: Machi
         </div>
     );
 }
-
-    
