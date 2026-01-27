@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useUser, useFirestore, useCollection, useDoc, useMemoFirebase } from '@/firebase';
 import { collection, doc } from 'firebase/firestore';
 import { seedDatabase } from '@/lib/seed';
-import type { Machine, Personnel, Schedule } from '@/lib/types';
+import type { Machine, Personnel, Schedule, Requirement } from '@/lib/types';
 import Scheduler from '@/components/scheduler';
 import { Loader2 } from 'lucide-react';
 import AppHeader from '@/components/header';
@@ -38,6 +38,12 @@ export default function Home() {
   }, [firestore]);
   const { data: personnel, isLoading: isLoadingPersonnel } = useCollection<Personnel>(personnelQuery);
 
+  const requirementsQuery = useMemoFirebase(() => {
+    if (!firestore) return null;
+    return collection(firestore, 'requirements');
+  }, [firestore]);
+  const { data: requirements, isLoading: isLoadingRequirements } = useCollection<Requirement>(requirementsQuery);
+
   const scheduleId = useMemo(() => `week-${new Date().getFullYear()}-${getWeekNumber(new Date())}`, []);
   const scheduleDocRef = useMemoFirebase(() => {
       if (!firestore) return null;
@@ -51,9 +57,9 @@ export default function Home() {
     }
   }, [user, isUserLoading, router]);
 
-  const isLoading = isUserLoading || isLoadingMachines || isLoadingPersonnel || isLoadingSchedule || isSeeding;
+  const isLoading = isUserLoading || isLoadingMachines || isLoadingPersonnel || isLoadingSchedule || isSeeding || isLoadingRequirements;
 
-  if (isLoading || !user || !machines || !personnel) {
+  if (isLoading || !user || !machines || !personnel || !requirements) {
     return (
       <div className="flex h-screen w-full flex-col">
         <AppHeader />
@@ -73,6 +79,7 @@ export default function Home() {
         initialMachines={machines}
         initialPersonnel={personnel}
         initialSchedule={initialSchedule}
+        initialRequirements={requirements}
       />
     </div>
   );

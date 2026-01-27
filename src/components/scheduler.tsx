@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useMemo, useCallback, DragEvent, useEffect } from 'react';
-import type { Machine, Personnel, Schedule, Day } from '@/lib/types';
+import type { Machine, Personnel, Schedule, Day, Requirement } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Loader2, Wand2, Wrench, HardHat, CircuitBoard } from 'lucide-react';
@@ -18,6 +18,7 @@ interface SchedulerProps {
   initialMachines: Machine[];
   initialPersonnel: Personnel[];
   initialSchedule: Schedule;
+  initialRequirements: Requirement[];
 }
 
 const skillIcons: { [key: string]: React.ElementType } = {
@@ -28,20 +29,23 @@ const skillIcons: { [key: string]: React.ElementType } = {
   default: Wrench,
 };
 
-export default function Scheduler({ initialMachines, initialPersonnel, initialSchedule }: SchedulerProps) {
+export default function Scheduler({ initialMachines, initialPersonnel, initialSchedule, initialRequirements }: SchedulerProps) {
   const [schedule, setSchedule] = useState<Schedule>(initialSchedule);
+  const [requirements, setRequirements] = useState<Requirement[]>(initialRequirements);
   const [isAutoAssigning, setIsAutoAssigning] = useState(false);
   const { toast } = useToast();
   const firestore = useFirestore();
 
-  // FIX: Use props directly to avoid stale state.
   const machines = initialMachines;
   const personnel = initialPersonnel;
 
-  // Sync schedule state when initialSchedule prop changes. This is important for real-time updates.
   useEffect(() => {
     setSchedule(initialSchedule);
   }, [initialSchedule]);
+
+  useEffect(() => {
+    setRequirements(initialRequirements);
+  }, [initialRequirements]);
 
   const personnelMap = useMemo(() => {
     return (personnel || []).reduce((acc, p) => {
@@ -49,6 +53,14 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
       return acc;
     }, {} as Record<string, Personnel>);
   }, [personnel]);
+  
+  const requirementsMap = useMemo(() => {
+    if (!requirements) return {};
+    return requirements.reduce((acc, req) => {
+        acc[`${req.machineId}-${req.dayIndex}`] = req;
+        return acc;
+    }, {} as Record<string, Requirement>);
+    }, [requirements]);
 
   const unassignedPersonnel = useMemo(() => {
     const allAssignedIds = new Set<string>();
@@ -81,24 +93,23 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
     const newAssignments = JSON.parse(JSON.stringify(schedule.assignments));
     const sourceKey = `${source.machineId}-${source.dayIndex}`;
     
-    // Remove from source if it's a valid source
     if (source.machineId !== null && source.dayIndex !== null && newAssignments[sourceKey]) {
       newAssignments[sourceKey] = newAssignments[sourceKey].filter(id => id !== personId);
     }
     
-    // Add to target
     if (machineId !== null && dayIndex !== null) {
       const targetKey = `${machineId}-${dayIndex}`;
       const machine = machines.find(m => m.id === machineId);
-      if (!machine) return;
+      const requirement = requirementsMap[targetKey];
 
-      const hasRequiredSkills = machine.requiredSkills.every(skill => person.skills.includes(skill));
+      if (!machine || !requirement) return;
+
+      const hasRequiredSkills = requirement.requiredSkills.every(skill => person.skills.includes(skill));
       if (!hasRequiredSkills) {
         toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} does not have the required skills for ${machine.name}.` });
         return;
       }
 
-      // Check if the person is already assigned somewhere else on the same day.
       const alreadyAssignedOnDay = Object.entries(newAssignments).some(([key, pIds]) => {
         const keyDay = parseInt(key.split('-').pop() || '-1', 10);
         return keyDay === dayIndex && pIds.includes(personId);
@@ -112,7 +123,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
       if (!newAssignments[targetKey]) {
         newAssignments[targetKey] = [];
       }
-      if (newAssignments[targetKey].length >= machine.headcount) {
+      if (newAssignments[targetKey].length >= requirement.requiredHeadcount) {
         toast({ variant: 'destructive', title: 'Assignment Error', description: `${machine.name} is already at full capacity for ${days[dayIndex]}.` });
         return;
       }
@@ -132,7 +143,6 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
         toast({ title: 'Schedule Updated', description: 'Changes have been saved.' });
       })
       .catch((serverError) => {
-        // Revert optimistic UI update on error
         setSchedule(originalSchedule);
 
         const permissionError = new FirestorePermissionError({
@@ -143,7 +153,29 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
         errorEmitter.emit('permission-error', permissionError);
       });
 
-  }, [schedule, personnelMap, machines, toast, firestore]);
+  }, [schedule, personnelMap, machines, toast, firestore, requirementsMap]);
+
+  const handleRequirementChange = useCallback((requirement: Requirement, newHeadcount: number) => {
+    if (isNaN(newHeadcount) || newHeadcount < 0) return;
+    
+    const updatedRequirement = { ...requirement, requiredHeadcount: newHeadcount };
+    
+    setRequirements(prev => prev.map(r => r.id === requirement.id ? updatedRequirement : r));
+
+    const reqRef = doc(firestore, 'requirements', requirement.id);
+    setDoc(reqRef, { requiredHeadcount: newHeadcount }, { merge: true })
+        .catch(serverError => {
+            setRequirements(prev => prev.map(r => r.id === requirement.id ? requirement : r)); // revert
+            const permissionError = new FirestorePermissionError({
+                path: reqRef.path,
+                operation: 'update',
+                requestResourceData: { requiredHeadcount: newHeadcount },
+            });
+            errorEmitter.emit('permission-error', permissionError);
+        });
+
+  }, [firestore]);
+
 
   const handleAutoAssign = async () => {
     setIsAutoAssigning(true);
@@ -154,7 +186,6 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
     days.forEach((day, dayIndex) => {
         let availablePersonnelIds = new Set(activePersonnel.map(p => p.id));
 
-        // Remove personnel already assigned on this day
         Object.keys(newAssignments).forEach(key => {
             if (key.endsWith(`-${dayIndex}`)) {
                 newAssignments[key].forEach((personId: string) => {
@@ -165,17 +196,20 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
 
         machines.forEach(machine => {
             const assignmentKey = `${machine.id}-${dayIndex}`;
+            const requirement = requirementsMap[assignmentKey];
+            if (!requirement) return;
+
             if (!newAssignments[assignmentKey]) {
                 newAssignments[assignmentKey] = [];
             }
 
-            const needed = machine.headcount - newAssignments[assignmentKey].length;
+            const needed = requirement.requiredHeadcount - newAssignments[assignmentKey].length;
             if (needed <= 0) return;
 
             const eligiblePersonnel = Array.from(availablePersonnelIds)
                 .map(id => (personnel || []).find(p => p.id === id)!)
                 .filter(Boolean)
-                .filter(p => machine.requiredSkills.every(skill => p.skills.includes(skill)));
+                .filter(p => requirement.requiredSkills.every(skill => p.skills.includes(skill)));
 
             for (let i = 0; i < needed && eligiblePersonnel.length > 0; i++) {
                 const personToAssign = eligiblePersonnel.shift();
@@ -189,7 +223,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
 
     const newSchedule = { ...schedule, assignments: newAssignments };
     const scheduleRef = doc(firestore, 'schedules', newSchedule.id);
-    const writeData = { id: newSchedule.id, assignments: newSchedule.assignments };
+    const writeData = { id: newSchedule.id, assignments: newAssignments };
 
     setDoc(scheduleRef, writeData, { merge: true })
       .then(() => {
@@ -209,7 +243,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
       });
   };
 
-  if (!personnel || !machines) {
+  if (!personnel || !machines || !requirements) {
     return (
         <div className="flex h-screen w-full flex-col">
           <AppHeader />
@@ -251,8 +285,10 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
             schedule={schedule}
             personnelMap={personnelMap}
             skillIcons={skillIcons}
-            onDrop={handleDrop}
             personnel={personnel}
+            onDrop={handleDrop}
+            requirementsMap={requirementsMap}
+            onRequirementChange={handleRequirementChange}
           />
         </div>
       </main>

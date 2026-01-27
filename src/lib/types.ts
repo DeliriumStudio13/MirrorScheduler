@@ -1,8 +1,7 @@
 export interface Machine {
   id: string;
   name: string;
-  requiredSkills: string[];
-  headcount: number;
+  description?: string;
 }
 
 export interface Personnel {
@@ -16,6 +15,14 @@ export interface Personnel {
 export interface Skill {
   id: string;
   name: string;
+}
+
+export interface Requirement {
+  id: string;
+  machineId: string;
+  dayIndex: number;
+  requiredHeadcount: number;
+  requiredSkills: string[];
 }
 
 export type Schedule = {

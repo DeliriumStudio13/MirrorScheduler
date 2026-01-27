@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { PlusCircle, Edit, Trash2 } from 'lucide-react';
-import type { Machine, Personnel, Skill } from '@/lib/types';
+import type { Personnel, Skill, Requirement } from '@/lib/types';
 import AppHeader from '@/components/header';
 import { Button } from '@/components/ui/button';
 import {
@@ -73,18 +73,18 @@ function SkillForm({
 
     const oldName = skill.name;
 
-    // 2. Update machines
-    const machinesRef = collection(firestore, 'machines');
-    const machinesSnap = await getDocs(machinesRef);
-    const machineBatch = writeBatch(firestore);
-    machinesSnap.forEach(docSnap => {
-      const machine = docSnap.data() as Machine;
-      if (machine.requiredSkills?.includes(oldName)) {
-        const newSkills = machine.requiredSkills.map(s => s === oldName ? newName : s);
-        machineBatch.update(docSnap.ref, { requiredSkills: newSkills });
+    // 2. Update requirements
+    const requirementsRef = collection(firestore, 'requirements');
+    const requirementsSnap = await getDocs(requirementsRef);
+    const reqBatch = writeBatch(firestore);
+    requirementsSnap.forEach(docSnap => {
+      const requirement = docSnap.data() as Requirement;
+      if (requirement.requiredSkills?.includes(oldName)) {
+        const newSkills = requirement.requiredSkills.map(s => s === oldName ? newName : s);
+        reqBatch.update(docSnap.ref, { requiredSkills: newSkills });
       }
     });
-    await machineBatch.commit();
+    await reqBatch.commit();
 
     // 3. Update personnel
     const personnelRef = collection(firestore, 'personnel');
@@ -185,18 +185,18 @@ export function SkillsClientPage({ initialSkills }: { initialSkills: Skill[] }) 
 
     const handleDelete = async (skill: Skill) => {
         try {
-            // Delete from machines
-            const machinesRef = collection(firestore, 'machines');
-            const machinesSnap = await getDocs(machinesRef);
-            const machineBatch = writeBatch(firestore);
-            machinesSnap.forEach(docSnap => {
-                const machine = docSnap.data() as Machine;
-                if (machine.requiredSkills?.includes(skill.name)) {
-                    const newSkills = machine.requiredSkills.filter(s => s !== skill.name);
-                    machineBatch.update(docSnap.ref, { requiredSkills: newSkills });
+            // Delete from requirements
+            const requirementsRef = collection(firestore, 'requirements');
+            const requirementsSnap = await getDocs(requirementsRef);
+            const reqBatch = writeBatch(firestore);
+            requirementsSnap.forEach(docSnap => {
+                const requirement = docSnap.data() as Requirement;
+                if (requirement.requiredSkills?.includes(skill.name)) {
+                    const newSkills = requirement.requiredSkills.filter(s => s !== skill.name);
+                    reqBatch.update(docSnap.ref, { requiredSkills: newSkills });
                 }
             });
-            await machineBatch.commit();
+            await reqBatch.commit();
     
             // Delete from personnel
             const personnelRef = collection(firestore, 'personnel');

@@ -1,15 +1,21 @@
 'use client';
 
 import { collection, doc, getDocs, setDoc, Firestore } from 'firebase/firestore';
-import { Machine, Personnel, Skill } from './types';
+import { Machine, Personnel, Skill, Requirement } from './types';
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError } from '@/firebase/errors';
 
-const MACHINES: Omit<Machine, 'id'>[] = [
-    { name: 'CNC Mill', requiredSkills: ['milling', 'safety'], headcount: 2 },
-    { name: 'Laser Cutter', requiredSkills: ['laser-op', 'safety'], headcount: 1 },
-    { name: 'Assembly Line 1', requiredSkills: ['assembly'], headcount: 3 },
+const MACHINES: Omit<Machine, 'id' | 'description'>[] = [
+    { name: 'CNC Mill' },
+    { name: 'Laser Cutter' },
+    { name: 'Assembly Line 1' },
 ];
+
+const REQUIREMENT_DEFAULTS: { [key: string]: { requiredSkills: string[], headcount: number } } = {
+    'CNC Mill': { requiredSkills: ['milling', 'safety'], headcount: 2 },
+    'Laser Cutter': { requiredSkills: ['laser-op', 'safety'], headcount: 1 },
+    'Assembly Line 1': { requiredSkills: ['assembly'], headcount: 3 },
+};
 
 const PERSONNEL: Omit<Personnel, 'id'>[] = [
     { name: 'John Doe', skills: ['milling', 'safety', 'assembly'], isActive: true },
@@ -35,6 +41,9 @@ export async function seedDatabase(firestore: Firestore) {
         if (machinesSnapshot.empty) {
             console.log('Seeding database...');
 
+            const seededMachines: Machine[] = [];
+
+            // Seed Skills
             SKILLS.forEach((skill) => {
                 const skillId = `skill-${skill.name.replace(/ /g, '-').toLowerCase()}`;
                 const newDocRef = doc(firestore, 'skills', skillId);
@@ -50,10 +59,12 @@ export async function seedDatabase(firestore: Firestore) {
                     });
             });
             
+            // Seed Machines
             MACHINES.forEach((machine, i) => {
                 const machineId = `machine-${i + 1}`;
                 const newDocRef = doc(firestore, 'machines', machineId);
                 const data = { ...machine, id: machineId };
+                seededMachines.push(data);
                 setDoc(newDocRef, data)
                     .catch(serverError => {
                         const permissionError = new FirestorePermissionError({
@@ -65,6 +76,7 @@ export async function seedDatabase(firestore: Firestore) {
                     });
             });
 
+            // Seed Personnel
             PERSONNEL.forEach((person, i) => {
                 const personId = `personnel-${i + 1}`;
                 const newDocRef = doc(firestore, 'personnel', personId);
@@ -79,6 +91,33 @@ export async function seedDatabase(firestore: Firestore) {
                         errorEmitter.emit('permission-error', permissionError);
                     });
             });
+            
+            // Seed Requirements
+            seededMachines.forEach(machine => {
+                const defaults = REQUIREMENT_DEFAULTS[machine.name];
+                if (defaults) {
+                    for (let i = 0; i < 5; i++) { // For Mon-Fri
+                        const reqId = `req-${machine.id}-${i}`;
+                        const reqRef = doc(firestore, 'requirements', reqId);
+                        const reqData: Requirement = {
+                            id: reqId,
+                            machineId: machine.id,
+                            dayIndex: i,
+                            requiredHeadcount: defaults.headcount,
+                            requiredSkills: defaults.requiredSkills
+                        };
+                        setDoc(reqRef, reqData).catch(serverError => {
+                            const permissionError = new FirestorePermissionError({
+                                path: reqRef.path,
+                                operation: 'create',
+                                requestResourceData: reqData,
+                            });
+                            errorEmitter.emit('permission-error', permissionError);
+                        });
+                    }
+                }
+            });
+
             console.log('Database seeding initiated.');
         }
     } catch (serverError: any) {

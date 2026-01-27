@@ -17,24 +17,11 @@
         "description": {
           "type": "string",
           "description": "A more detailed description of the machine and its function."
-        },
-        "requiredSkills": {
-          "type": "array",
-          "description": "List of skills required for the machine on the specified day.",
-          "items": {
-            "type": "string"
-          }
-        },
-        "headcount": {
-          "type": "number",
-          "description": "The number of personnel required for the machine on the specified day."
         }
       },
       "required": [
         "id",
-        "name",
-        "requiredSkills",
-        "headcount"
+        "name"
       ]
     },
     "Personnel": {
@@ -84,9 +71,9 @@
           "type": "string",
           "description": "Reference to Machine. (Relationship: Machine 1:N Requirement)"
         },
-        "day": {
-          "type": "string",
-          "description": "The day for which the requirement is specified (e.g., 'Monday')."
+        "dayIndex": {
+          "type": "number",
+          "description": "The index of the day for which the requirement is specified (0=Mon, 1=Tue, etc.)."
         },
         "requiredHeadcount": {
           "type": "number",
@@ -103,7 +90,7 @@
       "required": [
         "id",
         "machineId",
-        "day",
+        "dayIndex",
         "requiredHeadcount",
         "requiredSkills"
       ]
