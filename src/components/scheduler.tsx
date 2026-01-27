@@ -29,19 +29,22 @@ const skillIcons: { [key: string]: React.ElementType } = {
 };
 
 export default function Scheduler({ initialMachines, initialPersonnel, initialSchedule }: SchedulerProps) {
-  const personnel = initialPersonnel;
-  const machines = initialMachines;
   const [schedule, setSchedule] = useState<Schedule>(initialSchedule);
   const [isAutoAssigning, setIsAutoAssigning] = useState(false);
   const { toast } = useToast();
   const firestore = useFirestore();
 
+  // FIX: Use props directly to avoid stale state.
+  const machines = initialMachines;
+  const personnel = initialPersonnel;
+
+  // Sync schedule state when initialSchedule prop changes. This is important for real-time updates.
   useEffect(() => {
     setSchedule(initialSchedule);
   }, [initialSchedule]);
 
   const personnelMap = useMemo(() => {
-    return personnel.reduce((acc, p) => {
+    return (personnel || []).reduce((acc, p) => {
       acc[p.id] = p;
       return acc;
     }, {} as Record<string, Personnel>);
@@ -54,7 +57,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
         personnelList.forEach(id => allAssignedIds.add(id));
       });
     }
-    return personnel.filter(p => p.isActive && !allAssignedIds.has(p.id));
+    return (personnel || []).filter(p => p.isActive && !allAssignedIds.has(p.id));
   }, [personnel, schedule]);
 
 
@@ -75,16 +78,16 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
       return;
     }
 
-    const newAssignments = { ...schedule.assignments };
+    const newAssignments = JSON.parse(JSON.stringify(schedule.assignments));
     const sourceKey = `${source.machineId}-${source.dayIndex}`;
     
-    // Remove from source
-    if (source.machineId && source.dayIndex !== null && newAssignments[sourceKey]) {
+    // Remove from source if it's a valid source
+    if (source.machineId !== null && source.dayIndex !== null && newAssignments[sourceKey]) {
       newAssignments[sourceKey] = newAssignments[sourceKey].filter(id => id !== personId);
     }
     
     // Add to target
-    if (machineId && dayIndex !== null) {
+    if (machineId !== null && dayIndex !== null) {
       const targetKey = `${machineId}-${dayIndex}`;
       const machine = machines.find(m => m.id === machineId);
       if (!machine) return;
@@ -95,16 +98,20 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
         return;
       }
 
+      // Check if the person is already assigned somewhere else on the same day.
       const alreadyAssignedOnDay = Object.entries(newAssignments).some(([key, pIds]) => {
         const keyDay = parseInt(key.split('-').pop() || '-1', 10);
         return keyDay === dayIndex && pIds.includes(personId);
       });
+
       if (alreadyAssignedOnDay) {
         toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} is already assigned on ${days[dayIndex]}.` });
         return;
       }
       
-      if (!newAssignments[targetKey]) newAssignments[targetKey] = [];
+      if (!newAssignments[targetKey]) {
+        newAssignments[targetKey] = [];
+      }
       if (newAssignments[targetKey].length >= machine.headcount) {
         toast({ variant: 'destructive', title: 'Assignment Error', description: `${machine.name} is already at full capacity for ${days[dayIndex]}.` });
         return;
@@ -142,7 +149,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
     setIsAutoAssigning(true);
     
     const newAssignments = JSON.parse(JSON.stringify(schedule.assignments));
-    const activePersonnel = personnel.filter(p => p.isActive);
+    const activePersonnel = (personnel || []).filter(p => p.isActive);
 
     days.forEach((day, dayIndex) => {
         let availablePersonnelIds = new Set(activePersonnel.map(p => p.id));
@@ -166,7 +173,8 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
             if (needed <= 0) return;
 
             const eligiblePersonnel = Array.from(availablePersonnelIds)
-                .map(id => personnel.find(p => p.id === id)!)
+                .map(id => (personnel || []).find(p => p.id === id)!)
+                .filter(Boolean)
                 .filter(p => machine.requiredSkills.every(skill => p.skills.includes(skill)));
 
             for (let i = 0; i < needed && eligiblePersonnel.length > 0; i++) {
@@ -200,6 +208,17 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
         setIsAutoAssigning(false);
       });
   };
+
+  if (!personnel || !machines) {
+    return (
+        <div className="flex h-screen w-full flex-col">
+          <AppHeader />
+          <div className="flex flex-1 items-center justify-center">
+            <Loader2 className="h-12 w-12 animate-spin text-primary" />
+          </div>
+        </div>
+      );
+  }
 
   return (
     <div className="flex h-screen w-full">
