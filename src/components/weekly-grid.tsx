@@ -21,10 +21,10 @@ const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
 export default function WeeklyGrid({ machines, days, schedule, personnelMap, skillIcons, onDrop }: WeeklyGridProps) {
   return (
     <div className="rounded-lg border overflow-hidden">
-      <Table className="w-full">
+      <Table className="w-full table-fixed">
         <TableHeader>
           <TableRow>
-            <TableHead>Machine</TableHead>
+            <TableHead className="w-[200px]">Machine</TableHead>
             {days.map(day => (
               <TableHead key={day} className="text-center">{day}</TableHead>
             ))}
@@ -33,7 +33,7 @@ export default function WeeklyGrid({ machines, days, schedule, personnelMap, ski
         <TableBody>
           {machines.map(machine => (
             <TableRow key={machine.id}>
-              <TableCell className="font-medium align-top">
+              <TableCell className="font-medium align-top p-2">
                 <div className="font-bold truncate">{machine.name}</div>
                 <div className="text-sm text-muted-foreground">
                   Req: {machine.headcount}
@@ -56,11 +56,11 @@ export default function WeeklyGrid({ machines, days, schedule, personnelMap, ski
                 return (
                   <TableCell
                     key={`${machine.id}-${day}`}
-                    className="align-top"
+                    className="align-top p-2"
                     onDrop={(e) => onDrop(e, machine.id, dayIndex)}
                     onDragOver={handleDragOver}
                   >
-                    <div className="space-y-2 min-h-[60px]">
+                    <div className="space-y-1 min-h-[60px]">
                       {assignedIds.map(personId => {
                         const person = personnelMap[personId];
                         return person ? (
@@ -69,6 +69,7 @@ export default function WeeklyGrid({ machines, days, schedule, personnelMap, ski
                             person={person}
                             skillIcons={skillIcons}
                             source={{ machineId: machine.id, dayIndex }}
+                            size="small"
                           />
                         ) : null;
                       })}
