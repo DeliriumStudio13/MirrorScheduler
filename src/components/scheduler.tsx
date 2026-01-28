@@ -106,6 +106,47 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
       return;
     }
 
+    // A person cannot be assigned to more than one shift per day.
+    // This check is performed before making any modifications to the schedule state.
+    if (machineId !== null && dayIndex !== null && shiftIndex !== null) { // We are dropping on a shift slot
+        const assignmentsOnDay = [];
+        for (const key in schedule.assignments) {
+            if (key.endsWith(`-${dayIndex}`)) {
+                for (const assignment of schedule.assignments[key]) {
+                    if (assignment.personnelId === personId) {
+                        assignmentsOnDay.push(assignment);
+                    }
+                }
+            }
+        }
+
+        const isMovingFromPool = source.machineId === null;
+        const isMovingFromDifferentDay = source.dayIndex !== null && source.dayIndex !== dayIndex;
+        
+        // If adding a new assignment to this day (from pool or another day),
+        // there should be no existing assignments for that person.
+        if ((isMovingFromPool || isMovingFromDifferentDay) && assignmentsOnDay.length > 0) {
+            toast({
+                variant: 'destructive',
+                title: 'Assignment Error',
+                description: `${person.name} is already assigned a shift on ${days[dayIndex]}.`,
+            });
+            return;
+        }
+
+        // If moving within the same day, there must be exactly one assignment (the one being moved).
+        // If there's more than one, something is already wrong, so we block the move to prevent more errors.
+        const isMovingWithinDay = source.dayIndex === dayIndex;
+        if(isMovingWithinDay && assignmentsOnDay.length > 1) {
+             toast({
+                variant: 'destructive',
+                title: 'Assignment Error',
+                description: `${person.name} is already assigned to multiple shifts on ${days[dayIndex]}.`,
+            });
+            return;
+        }
+    }
+
     const newAssignments = JSON.parse(JSON.stringify(schedule.assignments));
     const sourceKey = `${source.machineId}-${source.dayIndex}`;
     
@@ -135,27 +176,6 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
         return;
       }
       
-      // Check if this person is already working ANY shift on the target day.
-      const isAlreadyWorkingThatDay = Object.entries(newAssignments).some(([key, assignmentsList]) => {
-          const keyDayIndex = parseInt(key.split('-').pop() || '-1', 10);
-          if (keyDayIndex !== dayIndex) {
-              return false; // Not the same day, so we don't care
-          }
-          // Check if the person is in the list of assignments for this entry on the correct day
-          return (assignmentsList as Assignment[]).some(a => a.personnelId === personId);
-      });
-
-      if (isAlreadyWorkingThatDay) {
-        toast({
-          variant: 'destructive',
-          title: 'Assignment Error',
-          description: `${person.name} is already assigned to a shift on ${days[dayIndex]}.`,
-        });
-        return;
-      }
-
-      // When moving a person, their used shift count is already correct.
-      // We only need to check when adding a new one from the pool.
       const usedShifts = personnelWithShiftCounts.find(p => p.id === personId)?.usedShifts || 0;
       if ((source.machineId === null) && usedShifts >= person.shifts) {
           toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} has no available shifts left.` });
