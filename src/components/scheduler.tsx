@@ -22,9 +22,10 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
-import { addDays, subDays, format } from 'date-fns';
+import { addDays, subDays } from 'date-fns';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
+import { getWeekNumber } from '@/lib/utils';
 
 
 const days: Day[] = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
@@ -341,7 +342,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
                       <PopoverTrigger asChild>
                           <Button variant="outline" className="w-[200px] justify-start text-left font-normal h-8">
                               <CalendarIcon className="mr-2 h-4 w-4" />
-                              {`Week of ${format(selectedDate, 'MMM d, yyyy')}`}
+                              {`Week ${getWeekNumber(selectedDate)}`}
                           </Button>
                       </PopoverTrigger>
                       <PopoverContent className="w-auto p-0">
