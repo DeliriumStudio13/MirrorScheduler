@@ -15,6 +15,10 @@ export interface Personnel {
   isActive: boolean;
   shifts: number;
   avatarUrl?: string;
+  shiftCounts?: {
+    first: number;
+    second: number;
+  };
 }
 
 export interface Skill {

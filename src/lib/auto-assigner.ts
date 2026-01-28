@@ -15,7 +15,6 @@ export function runAutoAssigner(
         personnelShiftsUsed[p.id] = 0;
     });
 
-    // Tracks if a person has been assigned any shift on a given day. Key: dayIndex, Value: Set of personnel IDs
     const personnelAssignedOnDay: Record<number, Set<string>> = {
         0: new Set(), 1: new Set(), 2: new Set(), 3: new Set(), 4: new Set(),
     };
@@ -76,6 +75,20 @@ export function runAutoAssigner(
                             return true; // Candidate is valid
                         })
                         .sort((a, b) => {
+                             // New historical shift balancing logic
+                            const balanceA = ((a.shiftCounts?.second || 0) + 1) / ((a.shiftCounts?.first || 0) + 1);
+                            const balanceB = ((b.shiftCounts?.second || 0) + 1) / ((b.shiftCounts?.first || 0) + 1);
+
+                            if (shiftIndex === 1) { // Assigning to a first shift
+                                if (balanceA !== balanceB) {
+                                    return balanceB - balanceA; // Prioritize person with higher ratio of second shifts
+                                }
+                            } else { // Assigning to a second shift
+                                if (balanceA !== balanceB) {
+                                    return balanceA - balanceB; // Prioritize person with lower ratio of second shifts
+                                }
+                            }
+
                             // Crew preference logic
                             if (applyPreferCrews) {
                                 const crewA = crewMap[a.id];

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useUser, useFirestore, useCollection, useMemoFirebase, errorEmitter, FirestorePermissionError } from '@/firebase';
-import { collection, doc, setDoc, deleteDoc } from 'firebase/firestore';
+import { collection, doc, setDoc, deleteDoc, writeBatch } from 'firebase/firestore';
 import type { Machine, Personnel, Schedule, Requirement, AutoAssignProfile, Restriction, Crew } from '@/lib/types';
 import { Loader2, Wand2, PlusCircle, Edit, Trash2 } from 'lucide-react';
 import AppHeader from '@/components/header';
@@ -177,9 +177,41 @@ export default function AutoAssignPage() {
     setIsAssigning(profile.id);
 
     try {
-        const newAssignments = runAutoAssigner(personnel, machines, requirements, profile, crews);
+        const newAssignmentsMap = runAutoAssigner(personnel, machines, requirements, profile, crews);
+
+        const weeklyShiftCounts: Record<string, { first: number, second: number }> = {};
+        
+        for (const key in newAssignmentsMap) {
+            for (const assignment of newAssignmentsMap[key]) {
+                if (!weeklyShiftCounts[assignment.personnelId]) {
+                    weeklyShiftCounts[assignment.personnelId] = { first: 0, second: 0 };
+                }
+                if (assignment.shiftIndex === 1) {
+                    weeklyShiftCounts[assignment.personnelId].first++;
+                } else {
+                    weeklyShiftCounts[assignment.personnelId].second++;
+                }
+            }
+        }
+
+        const batch = writeBatch(firestore);
+
+        // Update personnel shiftCounts
+        for (const personId in weeklyShiftCounts) {
+            const person = personnel.find(p => p.id === personId);
+            if (person) {
+                const personRef = doc(firestore, 'personnel', personId);
+                const newFirst = (person.shiftCounts?.first || 0) + weeklyShiftCounts[personId].first;
+                const newSecond = (person.shiftCounts?.second || 0) + weeklyShiftCounts[personId].second;
+                batch.update(personRef, { shiftCounts: { first: newFirst, second: newSecond } });
+            }
+        }
+        
+        // Save the schedule
         const scheduleRef = doc(firestore, 'schedules', scheduleId);
-        await setDoc(scheduleRef, { id: scheduleId, assignments: newAssignments }, { merge: true });
+        batch.set(scheduleRef, { id: scheduleId, assignments: newAssignmentsMap }, { merge: true });
+
+        await batch.commit();
 
         toast({
             title: 'Auto-Assignment Complete',

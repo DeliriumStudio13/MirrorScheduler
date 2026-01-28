@@ -66,13 +66,30 @@
         "isActive": {
           "type": "boolean",
           "description": "Indicates whether the personnel is currently available for assignment."
+        },
+        "shifts": {
+          "type": "number",
+          "description": "The maximum number of shifts the person can work in a week."
+        },
+        "shiftCounts": {
+          "type": "object",
+          "description": "Cumulative historical counts of shifts worked.",
+          "properties": {
+            "first": {
+              "type": "number"
+            },
+            "second": {
+              "type": "number"
+            }
+          }
         }
       },
       "required": [
         "id",
         "name",
         "skills",
-        "isActive"
+        "isActive",
+        "shifts"
       ]
     },
     "Requirement": {

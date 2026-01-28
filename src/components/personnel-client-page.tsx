@@ -107,6 +107,7 @@ function PersonnelForm({
         skills: data.skills,
         shifts: data.shifts,
         isActive: data.isActive,
+        shiftCounts: { first: 0, second: 0 },
       };
 
       setDoc(newDocRef, personnelData).catch((serverError) => {
@@ -165,6 +166,15 @@ function PersonnelForm({
         <Input id="shifts" type="number" {...register('shifts')} />
         {errors.shifts && <p className="text-destructive text-sm">{errors.shifts.message}</p>}
       </div>
+      {person && (
+        <div>
+            <Label>Historical Shift Counts</Label>
+            <div className="flex items-center gap-4 mt-2 text-sm text-muted-foreground">
+                <span>First Shifts: {person.shiftCounts?.first || 0}</span>
+                <span>Second Shifts: {person.shiftCounts?.second || 0}</span>
+            </div>
+        </div>
+      )}
       <div className="flex items-center space-x-2 pt-2">
         <Controller
           name="isActive"
@@ -281,6 +291,7 @@ export function PersonnelClientPage({ initialPersonnel }: { initialPersonnel: Pe
                                 <TableHead className="w-[200px]">Name</TableHead>
                                 <TableHead>Skills</TableHead>
                                 <TableHead className="w-[100px]">Shifts</TableHead>
+                                <TableHead>History (1st/2nd)</TableHead>
                                 <TableHead className="w-[150px]">Status</TableHead>
                                 <TableHead className="w-[120px] text-right">Actions</TableHead>
                             </TableRow>
@@ -309,6 +320,9 @@ export function PersonnelClientPage({ initialPersonnel }: { initialPersonnel: Pe
                                             min={0}
                                             className="h-8 w-16"
                                         />
+                                    </TableCell>
+                                    <TableCell>
+                                        {`${person.shiftCounts?.first || 0} / ${person.shiftCounts?.second || 0}`}
                                     </TableCell>
                                     <TableCell>
                                         <div className="flex items-center gap-2">

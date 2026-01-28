@@ -19,7 +19,7 @@ const REQUIREMENT_DEFAULTS: { [key: string]: { requiredSkills: string[], headcou
 };
 
 
-const PERSONNEL: Omit<Personnel, 'id'>[] = [
+const PERSONNEL: Omit<Personnel, 'id' | 'shiftCounts'>[] = [
     { name: 'John Doe', skills: ['milling', 'safety', 'assembly'], isActive: true, shifts: 5 },
     { name: 'Jane Smith', skills: ['laser-op', 'safety'], isActive: true, shifts: 5 },
     { name: 'Peter Jones', skills: ['assembly'], isActive: true, shifts: 5 },
@@ -58,7 +58,10 @@ async function seedCollection(firestore: Firestore, collectionName: string, data
             data.forEach((item, index) => {
                 const id = `${idPrefix}-${(item[nameField] || String(index + 1)).replace(/ /g, '-').toLowerCase()}`;
                 const newDocRef = doc(firestore, collectionName, id);
-                const docData = { ...item, id };
+                let docData = { ...item, id };
+                 if (collectionName === 'personnel') {
+                    docData = { ...docData, shiftCounts: { first: 0, second: 0 } };
+                }
                 batch.set(newDocRef, docData);
             });
             await batch.commit();
@@ -68,13 +71,20 @@ async function seedCollection(firestore: Firestore, collectionName: string, data
                 let needsUpdate = false;
                 snapshot.docs.forEach(docSnap => {
                     const person = docSnap.data() as Personnel;
+                    const updateData: {[key: string]: any} = {};
                     if (person.shifts === undefined) {
+                        updateData.shifts = 5;
+                    }
+                    if (person.shiftCounts === undefined) {
+                        updateData.shiftCounts = { first: 0, second: 0 };
+                    }
+                    if (Object.keys(updateData).length > 0) {
                         needsUpdate = true;
-                        batch.update(docSnap.ref, { shifts: 5 });
+                        batch.update(docSnap.ref, updateData);
                     }
                 });
                 if (needsUpdate) {
-                    console.log('Updating existing personnel with default shifts...');
+                    console.log('Updating existing personnel with default shifts/shiftCounts...');
                     await batch.commit();
                 }
             }
