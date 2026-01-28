@@ -18,15 +18,13 @@ export default function Home() {
 
   const [selectedDate, setSelectedDate] = useState(new Date());
 
-  // Seed database once
-  const [isSeeding, setIsSeeding] = useState(true);
+  // Seed database in the background. It will check if data exists before writing.
+  // This no longer blocks the initial page render.
   useEffect(() => {
     if (user && firestore) {
-        seedDatabase(firestore).finally(() => setIsSeeding(false));
-    } else if (!isUserLoading && !user) {
-      setIsSeeding(false);
+        seedDatabase(firestore);
     }
-  }, [user, firestore, isUserLoading]);
+  }, [user, firestore]);
 
   const machinesQuery = useMemoFirebase(() => {
       if (!firestore) return null;
@@ -59,7 +57,7 @@ export default function Home() {
     }
   }, [user, isUserLoading, router]);
 
-  const isLoading = isUserLoading || isLoadingMachines || isLoadingPersonnel || isLoadingSchedule || isSeeding || isLoadingRequirements;
+  const isLoading = isUserLoading || isLoadingMachines || isLoadingPersonnel || isLoadingSchedule || isLoadingRequirements;
 
   if (isLoading || !user || !machines || !personnel || !requirements) {
     return (
