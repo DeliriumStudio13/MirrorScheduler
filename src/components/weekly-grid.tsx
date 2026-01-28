@@ -27,12 +27,19 @@ export default function WeeklyGrid({ machines, days, schedule, personnelMap, ski
   
   const dailyTotals = useMemo(() => {
     const totals = Array.from({ length: days.length }, () => ({ assigned: 0, required: 0 }));
-    const displayedMachineIds = new Set(machines.map(m => m.id));
+    const machineMap = new Map(machines.map(m => [m.id, m])); // Create a map for quick lookup
 
     if (requirementsMap) {
         Object.values(requirementsMap).forEach(req => {
-            if (req && displayedMachineIds.has(req.machineId) && typeof req.dayIndex === 'number' && req.dayIndex >= 0 && req.dayIndex < days.length) {
-                totals[req.dayIndex].required += (req.requiredHeadcounts.shift1 || 0) + (req.requiredHeadcounts.shift2 || 0);
+            const machine = machineMap.get(req.machineId);
+            // Only count requirements for machines that are currently displayed
+            if (req && machine && typeof req.dayIndex === 'number' && req.dayIndex >= 0 && req.dayIndex < days.length) {
+                let requiredForDay = req.requiredHeadcounts.shift1 || 0;
+                // Only add shift2 if the machine actually has two shifts
+                if (machine.hasTwoShifts) {
+                    requiredForDay += req.requiredHeadcounts.shift2 || 0;
+                }
+                totals[req.dayIndex].required += requiredForDay;
             }
         });
     }
