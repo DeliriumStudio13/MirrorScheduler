@@ -27,10 +27,11 @@ export default function WeeklyGrid({ machines, days, schedule, personnelMap, ski
   
   const dailyTotals = useMemo(() => {
     const totals = Array.from({ length: days.length }, () => ({ assigned: 0, required: 0 }));
+    const displayedMachineIds = new Set(machines.map(m => m.id));
 
     if (requirementsMap) {
         Object.values(requirementsMap).forEach(req => {
-            if (req && typeof req.dayIndex === 'number' && req.dayIndex >= 0 && req.dayIndex < days.length) {
+            if (req && displayedMachineIds.has(req.machineId) && typeof req.dayIndex === 'number' && req.dayIndex >= 0 && req.dayIndex < days.length) {
                 totals[req.dayIndex].required += (req.requiredHeadcounts.shift1 || 0) + (req.requiredHeadcounts.shift2 || 0);
             }
         });
@@ -46,7 +47,7 @@ export default function WeeklyGrid({ machines, days, schedule, personnelMap, ski
         });
     }
     return totals;
-  }, [schedule, requirementsMap, days]);
+  }, [schedule, requirementsMap, days, machines]);
 
 
   return (
