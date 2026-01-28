@@ -260,7 +260,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
       });
   };
 
-  const handlePublishSchedule = async () => {
+  const handlePublishSchedule = () => {
     if (!firestore || !schedule || !initialPersonnel) {
       toast({ variant: 'destructive', title: 'Error', description: 'Data not loaded.' });
       return;
@@ -268,62 +268,76 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
 
     setIsPublishing(true);
 
-    try {
-      // Step 1: Mark the current schedule as published to include it in the calculation.
-      const currentScheduleRef = doc(firestore, 'schedules', schedule.id);
-      await setDoc(currentScheduleRef, { isPublished: true }, { merge: true });
+    const currentScheduleRef = doc(firestore, 'schedules', schedule.id);
+    const scheduleUpdateData = { isPublished: true };
 
-      // Optimistically update local UI state for the current week.
-      setSchedule(prev => ({ ...prev, isPublished: true }));
+    setDoc(currentScheduleRef, scheduleUpdateData, { merge: true })
+      .then(async () => {
+        // Optimistically update local UI state
+        setSchedule(prev => ({ ...prev, isPublished: true }));
 
-      // Step 2: Fetch all published schedules to recalculate history.
-      const schedulesQuery = query(collection(firestore, 'schedules'), where('isPublished', '==', true));
-      const schedulesSnapshot = await getDocs(schedulesQuery);
-      
-      // Step 3: Initialize total historical counts for every person.
-      const personnelShiftTotals: Record<string, { first: number, second: number }> = {};
-      initialPersonnel.forEach(p => {
-        personnelShiftTotals[p.id] = { first: 0, second: 0 };
-      });
+        try {
+          const schedulesQuery = query(collection(firestore, 'schedules'), where('isPublished', '==', true));
+          const schedulesSnapshot = await getDocs(schedulesQuery);
 
-      // Step 4: Recalculate grand totals by iterating through all published schedules.
-      schedulesSnapshot.forEach(scheduleDoc => {
-        const publishedSchedule = scheduleDoc.data() as Schedule;
-        if (publishedSchedule.assignments) {
-          Object.values(publishedSchedule.assignments).flat().forEach(assignment => {
-            if (personnelShiftTotals[assignment.personnelId]) {
-              if (assignment.shiftIndex === 1) {
-                personnelShiftTotals[assignment.personnelId].first++;
-              } else {
-                personnelShiftTotals[assignment.personnelId].second++;
-              }
+          const personnelShiftTotals: Record<string, { first: number, second: number }> = {};
+          initialPersonnel.forEach(p => {
+            personnelShiftTotals[p.id] = { first: 0, second: 0 };
+          });
+
+          schedulesSnapshot.forEach(scheduleDoc => {
+            const publishedSchedule = scheduleDoc.data() as Schedule;
+            if (publishedSchedule.assignments) {
+              Object.values(publishedSchedule.assignments).flat().forEach(assignment => {
+                if (personnelShiftTotals[assignment.personnelId]) {
+                  if (assignment.shiftIndex === 1) {
+                    personnelShiftTotals[assignment.personnelId].first++;
+                  } else {
+                    personnelShiftTotals[assignment.personnelId].second++;
+                  }
+                }
+              });
             }
           });
+
+          const batch = writeBatch(firestore);
+          initialPersonnel.forEach(person => {
+            const personRef = doc(firestore, 'personnel', person.id);
+            const shiftCountsData = { shiftCounts: personnelShiftTotals[person.id] };
+            batch.update(personRef, shiftCountsData);
+          });
+
+          return batch.commit().then(() => {
+            toast({
+              title: 'History Updated',
+              description: 'Personnel shift history has been successfully recalculated.',
+            });
+          }).catch(() => {
+            // Emitting a specific error for the batch write failure
+            const permissionError = new FirestorePermissionError({
+              path: 'personnel (batch update)',
+              operation: 'write',
+            });
+            errorEmitter.emit('permission-error', permissionError);
+          });
+
+        } catch (readError) {
+          console.error("Failed to read schedules for history update: ", readError);
+          toast({ variant: 'destructive', title: 'Update Failed', description: 'Could not read schedules to update history.' });
         }
+      })
+      .catch(() => {
+        // Emitting a specific error for the initial schedule update failure
+        const permissionError = new FirestorePermissionError({ 
+            path: currentScheduleRef.path, 
+            operation: 'update', 
+            requestResourceData: scheduleUpdateData 
+        });
+        errorEmitter.emit('permission-error', permissionError);
+      })
+      .finally(() => {
+        setIsPublishing(false);
       });
-
-      // Step 5: Batch update all personnel documents with the new grand totals.
-      const batch = writeBatch(firestore);
-      initialPersonnel.forEach(person => {
-        const personRef = doc(firestore, 'personnel', person.id);
-        batch.update(personRef, { shiftCounts: personnelShiftTotals[person.id] });
-      });
-
-      await batch.commit();
-
-      toast({
-        title: 'History Updated',
-        description: 'Personnel shift history has been successfully recalculated.',
-      });
-
-    } catch (error) {
-      console.error("Failed to publish schedule and update history: ", error);
-      toast({ variant: 'destructive', title: 'Update Failed', description: 'An unexpected error occurred while updating history.' });
-      const permissionError = new FirestorePermissionError({ path: 'personnel or schedules', operation: 'write' });
-      errorEmitter.emit('permission-error', permissionError);
-    } finally {
-      setIsPublishing(false);
-    }
   };
 
 
