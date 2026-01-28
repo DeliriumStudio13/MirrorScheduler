@@ -109,33 +109,45 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
     setIsDropping(true);
 
     const person = personnelMap[personId];
+    if (!person) {
+        setIsDropping(false);
+        return;
+    }
     
-    // Validate target destination
+    // --- START VALIDATION ---
     if (targetMachineId !== null && targetDayIndex !== null && targetShiftIndex !== null) {
-        // --- START VALIDATION ---
         
         // 1. One Shift Per Day Rule
-        const assignmentsOnTargetDay = Object.entries(schedule.assignments)
-            .filter(([key]) => key.endsWith(`-${targetDayIndex}`))
-            .flatMap(([, assignmentList]) => assignmentList)
-            .filter(a => a.personnelId === personId);
+        let existingAssignmentInfo: { machineId: string, dayIndex: number, shiftIndex: 1 | 2 } | null = null;
+        const assignmentEntries = Object.entries(schedule.assignments);
+
+        for (const [key, assignmentList] of assignmentEntries) {
+            const dayIndexStr = key.split('-').pop();
+            const dayIndex = parseInt(dayIndexStr || '-1', 10);
             
-        const isMovingWithinDay = source.dayIndex === targetDayIndex;
-        
-        if (isMovingWithinDay) {
-            if (assignmentsOnTargetDay.length > 1) {
-                toast({ variant: 'destructive', title: 'Assignment Error', description: `Inconsistent state: ${person.name} has multiple shifts on this day.` });
-                setIsDropping(false);
-                return;
-            }
-        } else {
-            if (assignmentsOnTargetDay.length > 0) {
-                toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} is already assigned a shift on ${days[targetDayIndex]}.` });
-                setIsDropping(false);
-                return;
+            if (dayIndex === targetDayIndex) {
+                const assignmentOnDay = (assignmentList as Assignment[]).find(a => a.personnelId === personId);
+                if (assignmentOnDay) {
+                    const machineId = key.substring(0, key.lastIndexOf(`-${dayIndexStr}`));
+                    existingAssignmentInfo = { machineId, dayIndex, shiftIndex: assignmentOnDay.shiftIndex };
+                    break; 
+                }
             }
         }
         
+        if (existingAssignmentInfo) {
+            const isMovingTheSameAssignment = 
+                source.machineId === existingAssignmentInfo.machineId &&
+                source.dayIndex === existingAssignmentInfo.dayIndex &&
+                source.shiftIndex === existingAssignmentInfo.shiftIndex;
+
+            if (!isMovingTheSameAssignment) {
+                 toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} is already assigned a shift on ${days[targetDayIndex]}.` });
+                 setIsDropping(false);
+                 return;
+            }
+        }
+
         const machine = initialMachines.find(m => m.id === targetMachineId);
         const requirement = requirementsMap[`${targetMachineId}-${targetDayIndex}`];
         if (!machine || !requirement) {
@@ -154,7 +166,8 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
         }
 
         // 3. Weekly Shift Limit Check (only if adding from pool)
-        if (source.machineId === null) {
+        const isNewAssignment = source.machineId === null;
+        if (isNewAssignment) {
             const usedShifts = personnelWithShiftCounts.find(p => p.id === personId)?.usedShifts || 0;
             if (usedShifts >= person.shifts) {
                 toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} has no available shifts left.` });
@@ -336,5 +349,3 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
     </div>
   );
 }
-
-    
