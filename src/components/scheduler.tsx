@@ -119,11 +119,6 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
 
         // Disallow moving from one schedule cell to another
         if (isMovingWithinSchedule) {
-            toast({
-                variant: 'destructive',
-                title: 'Operation Not Allowed',
-                description: 'To move an assigned person, first drag them back to the sidebar and then to the new slot.',
-            });
             return;
         }
         
@@ -237,7 +232,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
     } finally {
         setIsDropping(false);
     }
-  }, [schedule, personnelMap, initialMachines, requirementsMap, personnelWithShiftCounts, toast, firestore, isDropping]);
+  }, [schedule, personnelMap, initialMachines, requirementsMap, personnelWithShiftCounts, toast, firestore, isDropping, days]);
 
   const handleRequirementChange = useCallback((requirement: Requirement, newHeadcount: number, shiftIndex: 1 | 2) => {
     if (isNaN(newHeadcount) || newHeadcount < 0) return;
