@@ -130,9 +130,12 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
 
       if (!machine || !requirement) return;
 
-      const hasRequiredSkills = (machine.requiredSkills || []).every(skill => person.skills.includes(skill));
+      const machineSkills = machine.requiredSkills || [];
+      const personSkills = person.skills || [];
+      const hasRequiredSkills = machineSkills.length === 0 || machineSkills.some(skill => personSkills.includes(skill));
+
       if (!hasRequiredSkills) {
-        toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} does not have the required skills for ${machine.name}.` });
+        toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} does not have at least one of the required skills for ${machine.name}.` });
         return;
       }
 

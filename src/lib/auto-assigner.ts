@@ -1,3 +1,4 @@
+
 import type { Personnel, Machine, Requirement, Schedule, AutoAssignProfile, Crew } from './types';
 
 export function runAutoAssigner(
@@ -52,7 +53,9 @@ export function runAutoAssigner(
                             if (personnelAssignedOnDay[dayIndex].has(p.id)) return false;
                             
                             // Skill check
-                            const hasRequiredSkills = (machine.requiredSkills || []).every(skill => p.skills.includes(skill));
+                            const machineSkills = machine.requiredSkills || [];
+                            const personSkills = p.skills || [];
+                            const hasRequiredSkills = machineSkills.length === 0 || machineSkills.some(skill => personSkills.includes(skill));
                             if (!hasRequiredSkills) return false;
                             
                             // Check if already assigned to this specific machine-day-shift slot
