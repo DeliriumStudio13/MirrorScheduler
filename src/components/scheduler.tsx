@@ -1,4 +1,3 @@
-
 'use client';
 
 import { useState, useMemo, useCallback, DragEvent, useEffect } from 'react';
@@ -23,8 +22,13 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import { addDays, subDays } from 'date-fns';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Calendar } from '@/components/ui/calendar';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { ScrollArea } from '@/components/ui/scroll-area';
 import { getWeekNumber } from '@/lib/utils';
 
 
@@ -326,6 +330,22 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
         setIsPublishing(false);
       });
   };
+  
+  const handleWeekSelect = (week: number) => {
+    const year = selectedDate.getFullYear();
+    const simple = new Date(year, 0, 1 + (week - 1) * 7);
+    const dow = simple.getDay();
+    const weekStart = simple;
+    // Get the Monday of the week
+    if (dow <= 4) {
+        weekStart.setDate(simple.getDate() - simple.getDay() + 1);
+    } else {
+        weekStart.setDate(simple.getDate() + 8 - simple.getDay());
+    }
+    setSelectedDate(weekStart);
+  };
+  
+  const yearWeeks = Array.from({ length: 53 }, (_, i) => i + 1);
 
 
   if (!initialPersonnel || !initialMachines || !initialRequirements) {
@@ -345,17 +365,27 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
           <div className="mb-6 flex items-center justify-between">
             <div>
               <h1 className="text-3xl font-bold font-headline">Weekly Schedule</h1>
-              <p className="text-muted-foreground">{`Week ${getWeekNumber(selectedDate)}`}</p>
               <div className="flex items-center gap-2 mt-1">
                   <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => setSelectedDate(subDays(selectedDate, 7))}>
                       <ChevronLeft className="h-4 w-4" />
                   </Button>
-                  <Calendar
-                      mode="single"
-                      selected={selectedDate}
-                      onSelect={(date) => date && setSelectedDate(date)}
-                      className="rounded-md border"
-                  />
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="outline" className="w-[200px] justify-start text-left font-normal">
+                          <CalendarIcon className="mr-2 h-4 w-4" />
+                          <span>{`Week ${getWeekNumber(selectedDate)}`}</span>
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" className="w-[200px]">
+                      <ScrollArea className="h-72">
+                        {yearWeeks.map(week => (
+                          <DropdownMenuItem key={week} onClick={() => handleWeekSelect(week)}>
+                            Week {week}
+                          </DropdownMenuItem>
+                        ))}
+                      </ScrollArea>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                   <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => setSelectedDate(addDays(selectedDate, 7))}>
                       <ChevronRight className="h-4 w-4" />
                   </Button>
