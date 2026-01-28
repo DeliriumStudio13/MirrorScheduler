@@ -345,26 +345,17 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
           <div className="mb-6 flex items-center justify-between">
             <div>
               <h1 className="text-3xl font-bold font-headline">Weekly Schedule</h1>
+              <p className="text-muted-foreground">{`Week ${getWeekNumber(selectedDate)}`}</p>
               <div className="flex items-center gap-2 mt-1">
                   <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => setSelectedDate(subDays(selectedDate, 7))}>
                       <ChevronLeft className="h-4 w-4" />
                   </Button>
-                  <Popover>
-                      <PopoverTrigger asChild>
-                          <Button variant="outline" className="w-[200px] justify-start text-left font-normal h-8">
-                              <CalendarIcon className="mr-2 h-4 w-4" />
-                              {`Week ${getWeekNumber(selectedDate)}`}
-                          </Button>
-                      </PopoverTrigger>
-                      <PopoverContent className="w-auto p-0">
-                          <Calendar
-                              mode="single"
-                              selected={selectedDate}
-                              onSelect={(date) => date && setSelectedDate(date)}
-                              initialFocus
-                          />
-                      </PopoverContent>
-                  </Popover>
+                  <Calendar
+                      mode="single"
+                      selected={selectedDate}
+                      onSelect={(date) => date && setSelectedDate(date)}
+                      className="rounded-md border"
+                  />
                   <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => setSelectedDate(addDays(selectedDate, 7))}>
                       <ChevronRight className="h-4 w-4" />
                   </Button>
