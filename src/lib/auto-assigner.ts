@@ -15,8 +15,9 @@ export function runAutoAssigner(
         personnelShiftsUsed[p.id] = 0;
     });
 
-    const personnelAssignedOnDay: Record<number, Set<string>> = {
-        0: new Set(), 1: new Set(), 2: new Set(), 3: new Set(), 4: new Set(),
+    // Tracks which machine a person is assigned to on a given day. Key: personnelId, Value: machineId
+    const personnelAssignedMachineOnDay: Record<number, Map<string, string>> = {
+        0: new Map(), 1: new Map(), 2: new Map(), 3: new Map(), 4: new Map(),
     };
 
     const applyNoClopening = profile.restrictions.includes('no-clopening');
@@ -50,7 +51,12 @@ export function runAutoAssigner(
                             // Basic checks
                             if (!p.isActive) return false;
                             if ((personnelShiftsUsed[p.id] || 0) >= p.shifts) return false;
-                            if (personnelAssignedOnDay[dayIndex].has(p.id)) return false;
+                            
+                            // A person can only work on one machine per day
+                            const assignedMachineId = personnelAssignedMachineOnDay[dayIndex].get(p.id);
+                            if (assignedMachineId && assignedMachineId !== machine.id) {
+                                return false;
+                            }
                             
                             // Skill check
                             const machineSkills = machine.requiredSkills || [];
@@ -113,7 +119,7 @@ export function runAutoAssigner(
                     // All checks passed, assign person
                     assignments[assignmentKey].push({ personnelId: bestCandidate.id, shiftIndex });
                     personnelShiftsUsed[bestCandidate.id]++;
-                    personnelAssignedOnDay[dayIndex].add(bestCandidate.id);
+                    personnelAssignedMachineOnDay[dayIndex].set(bestCandidate.id, machine.id);
                     assignedInThisSlot++;
                 }
             };

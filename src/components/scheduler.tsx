@@ -108,17 +108,12 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
     const newAssignments = JSON.parse(JSON.stringify(schedule.assignments));
     const sourceKey = `${source.machineId}-${source.dayIndex}`;
     
-    let isNewAssignment = true;
     // Remove from old slot
     if (source.machineId !== null && source.dayIndex !== null && newAssignments[sourceKey]) {
       const oldList: Assignment[] = newAssignments[sourceKey];
-      const initialLength = oldList.length;
       newAssignments[sourceKey] = oldList.filter(a => !(a.personnelId === personId && a.shiftIndex === source.shiftIndex));
       if (newAssignments[sourceKey].length === 0) {
         delete newAssignments[sourceKey];
-      }
-      if (initialLength > (newAssignments[sourceKey]?.length || 0)) {
-        isNewAssignment = false;
       }
     }
     
@@ -138,25 +133,39 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
         toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} does not have at least one of the required skills for ${machine.name}.` });
         return;
       }
+      
+      // Check if this person is already working on a DIFFERENT machine on the target day.
+      const alreadyAssignedToDifferentMachine = Object.entries(newAssignments).some(([key, assignmentsList]) => {
+        const lastDashIndex = key.lastIndexOf('-');
+        if (lastDashIndex === -1) return false;
 
-      // Check if this person is already working somewhere else on the target day.
-      // This check is performed against `newAssignments`, where the source has already been removed.
-      const alreadyAssignedOnDay = Object.entries(newAssignments).some(([key, assignmentsList]) => {
-        const keyDay = parseInt(key.split('-').pop() || '-1', 10);
-        return keyDay === dayIndex && (assignmentsList as Assignment[]).some(a => a.personnelId === personId);
+        const assignedMachineId = key.substring(0, lastDashIndex);
+        const assignedDayIndex = parseInt(key.substring(lastDashIndex + 1), 10);
+        
+        if (isNaN(assignedDayIndex)) return false;
+
+        return (
+          assignedDayIndex === dayIndex && // It's the same day
+          assignedMachineId !== machineId && // But a different machine
+          (assignmentsList as Assignment[]).some(a => a.personnelId === personId) // And the person is assigned there
+        );
       });
 
-      if (alreadyAssignedOnDay) {
-        toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} is already assigned on ${days[dayIndex]}.` });
+      if (alreadyAssignedToDifferentMachine) {
+        toast({
+          variant: 'destructive',
+          title: 'Assignment Error',
+          description: `${person.name} is already assigned to a different machine on ${days[dayIndex]}.`,
+        });
         return;
       }
 
-      if (isNewAssignment) {
-        const usedShifts = personnelWithShiftCounts.find(p => p.id === personId)?.usedShifts || 0;
-        if (usedShifts >= person.shifts) {
-            toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} has no available shifts left.` });
-            return;
-        }
+      // When moving a person, their used shift count is already correct.
+      // We only need to check when adding a new one from the pool.
+      const usedShifts = personnelWithShiftCounts.find(p => p.id === personId)?.usedShifts || 0;
+      if ((source.machineId === null) && usedShifts >= person.shifts) {
+          toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} has no available shifts left.` });
+          return;
       }
       
       if (!newAssignments[targetKey]) {
