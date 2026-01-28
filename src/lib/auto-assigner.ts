@@ -29,9 +29,10 @@ export function runAutoAssigner(
     }
 
     for (let dayIndex = 0; dayIndex < 5; dayIndex++) {
-        for (const machine of machines) {
-            const reqKey = `${machine.id}-${dayIndex}`;
-            const requirement = requirements.find(r => r.id === reqKey);
+        const sortedMachines = [...machines].sort((a, b) => (b.requiredSkills?.length || 0) - (a.requiredSkills?.length || 0));
+
+        for (const machine of sortedMachines) {
+            const requirement = requirements.find(r => r.machineId === machine.id && r.dayIndex === dayIndex);
             if (!requirement) continue;
 
             const processShift = (shiftIndex: 1 | 2, requiredCount: number) => {
@@ -43,91 +44,129 @@ export function runAutoAssigner(
                 }
 
                 let assignedInThisSlot = assignments[assignmentKey].filter(a => a.shiftIndex === shiftIndex).length;
+                const machineSkills = machine.requiredSkills || [];
 
-                while (assignedInThisSlot < requiredCount) {
-                    const candidates = personnel
-                        .filter(p => {
-                            // Basic checks
-                            if (!p.isActive) return false;
-                            if ((personnelShiftsUsed[p.id] || 0) >= p.shifts) return false;
-                            
-                            // A person can only work one shift per day.
-                            if (personnelAssignedOnDay[dayIndex].has(p.id)) {
-                                return false;
-                            }
-                            
-                            // Skill check
-                            const machineSkills = machine.requiredSkills || [];
-                            const personSkills = p.skills || [];
-                            const hasRequiredSkills = machineSkills.length === 0 || machineSkills.some(skill => personSkills.includes(skill));
-                            if (!hasRequiredSkills) return false;
-                            
-                            // "No clopening" restriction check
-                            if (applyNoClopening && dayIndex > 0 && shiftIndex === 1) {
-                                // Check all machines for previous day's shift 2
-                                const workedPrevNight = machines.some(m => {
-                                    const prevDayAssignmentKey = `${m.id}-${dayIndex - 1}`;
-                                    const prevDayAssignments = assignments[prevDayAssignmentKey] || [];
-                                    return prevDayAssignments.some(a => a.personnelId === p.id && a.shiftIndex === 2);
-                                });
-                                if (workedPrevNight) return false;
-                            }
-                            return true; // Candidate is valid
-                        })
-                        .sort((a, b) => {
-                             // New historical shift balancing logic
-                            const balanceA = ((a.shiftCounts?.second || 0) + 1) / ((a.shiftCounts?.first || 0) + 1);
-                            const balanceB = ((b.shiftCounts?.second || 0) + 1) / ((b.shiftCounts?.first || 0) + 1);
-
-                            if (shiftIndex === 1) { // Assigning to a first shift
-                                if (balanceA !== balanceB) {
-                                    return balanceB - balanceA; // Prioritize person with higher ratio of second shifts
-                                }
-                            } else { // Assigning to a second shift
-                                if (balanceA !== balanceB) {
-                                    return balanceA - balanceB; // Prioritize person with lower ratio of second shifts
-                                }
-                            }
-
-                            // Crew preference logic
-                            if (applyPreferCrews) {
-                                const crewA = crewMap[a.id];
-                                const crewB = crewMap[b.id];
-
-                                // Prioritize preferred machine
-                                if (crewA?.preferredMachineId === machine.id && crewB?.preferredMachineId !== machine.id) return -1;
-                                if (crewA?.preferredMachineId !== machine.id && crewB?.preferredMachineId === machine.id) return 1;
-
-                                // Prioritize working with same crew members
-                                const assignmentsInSlot = assignments[assignmentKey]?.filter(as => as.shiftIndex === shiftIndex) || [];
-                                const isCrewAPresent = assignmentsInSlot.some(as => crewA?.personnelIds.includes(as.personnelId));
-                                const isCrewBPresent = assignmentsInSlot.some(as => crewB?.personnelIds.includes(as.personnelId));
-                                if (isCrewAPresent && !isCrewBPresent) return -1;
-                                if (!isCrewAPresent && isCrewBPresent) return 1;
-                            }
-                            
-                            // Even distribution logic
-                            if (applyEvenDistribution) {
-                                const shiftsA = personnelShiftsUsed[a.id] || 0;
-                                const shiftsB = personnelShiftsUsed[b.id] || 0;
-                                if (shiftsA !== shiftsB) {
-                                    return shiftsA - shiftsB; // Prioritize person with fewer shifts
-                                }
-                            }
-                            // Tie-breaker: prioritize person with more skills
-                            return b.skills.length - a.skills.length;
+                // Logic for multi-skill machines: ensure all skills are covered
+                if (machineSkills.length > 1) {
+                    const uncoveredSkills = new Set(machineSkills);
+                    
+                    // Account for skills from anyone already in the slot (e.g. from a previous run)
+                     assignments[assignmentKey]
+                        .filter(a => a.shiftIndex === shiftIndex)
+                        .forEach(a => {
+                            const p = personnel.find(p => p.id === a.personnelId);
+                            (p?.skills || []).forEach(s => uncoveredSkills.delete(s));
                         });
 
-                    const bestCandidate = candidates[0];
-                    if (!bestCandidate) {
-                        break; // No more available personnel for this slot
+
+                    while (assignedInThisSlot < requiredCount) {
+                        const candidates = personnel
+                            .filter(p => {
+                                if (!p.isActive) return false;
+                                if ((personnelShiftsUsed[p.id] || 0) >= p.shifts) return false;
+                                if (personnelAssignedOnDay[dayIndex].has(p.id)) return false;
+                                const personSkills = p.skills || [];
+                                const hasAnyRequiredSkill = machineSkills.some(skill => personSkills.includes(skill));
+                                if (!hasAnyRequiredSkill) return false;
+                                
+                                if (applyNoClopening && dayIndex > 0 && shiftIndex === 1) {
+                                    const workedPrevNight = machines.some(m => (assignments[`${m.id}-${dayIndex - 1}`] || []).some(a => a.personnelId === p.id && a.shiftIndex === 2));
+                                    if (workedPrevNight) return false;
+                                }
+                                return true;
+                            })
+                            .sort((a, b) => {
+                                const aCovers = (a.skills || []).filter(s => uncoveredSkills.has(s)).length;
+                                const bCovers = (b.skills || []).filter(s => uncoveredSkills.has(s)).length;
+                                if (aCovers !== bCovers) return bCovers - aCovers;
+
+                                const balanceA = ((a.shiftCounts?.second || 0) + 1) / ((a.shiftCounts?.first || 0) + 1);
+                                const balanceB = ((b.shiftCounts?.second || 0) + 1) / ((b.shiftCounts?.first || 0) + 1);
+                                if (shiftIndex === 1 && balanceA !== balanceB) return balanceB - balanceA;
+                                if (shiftIndex === 2 && balanceA !== balanceB) return balanceA - balanceB;
+
+                                if (applyPreferCrews) {
+                                    const crewA = crewMap[a.id];
+                                    const crewB = crewMap[b.id];
+                                    if (crewA?.preferredMachineId === machine.id && crewB?.preferredMachineId !== machine.id) return -1;
+                                    if (crewA?.preferredMachineId !== machine.id && crewB?.preferredMachineId === machine.id) return 1;
+                                    const assignmentsInSlot = assignments[assignmentKey]?.filter(as => as.shiftIndex === shiftIndex) || [];
+                                    const isCrewAPresent = assignmentsInSlot.some(as => crewA?.personnelIds.includes(as.personnelId));
+                                    const isCrewBPresent = assignmentsInSlot.some(as => crewB?.personnelIds.includes(as.personnelId));
+                                    if (isCrewAPresent && !isCrewBPresent) return -1;
+                                    if (!isCrewAPresent && isCrewBPresent) return 1;
+                                }
+
+                                if (applyEvenDistribution) {
+                                    const shiftsA = personnelShiftsUsed[a.id] || 0;
+                                    const shiftsB = personnelShiftsUsed[b.id] || 0;
+                                    if (shiftsA !== shiftsB) return shiftsA - shiftsB;
+                                }
+                                return (b.skills.length) - (a.skills.length);
+                            });
+
+                        const bestCandidate = candidates[0];
+                        if (!bestCandidate) break;
+
+                        assignments[assignmentKey].push({ personnelId: bestCandidate.id, shiftIndex });
+                        personnelShiftsUsed[bestCandidate.id]++;
+                        personnelAssignedOnDay[dayIndex].add(bestCandidate.id);
+                        (bestCandidate.skills || []).forEach(s => uncoveredSkills.delete(s));
+                        assignedInThisSlot++;
                     }
-                    
-                    // All checks passed, assign person
-                    assignments[assignmentKey].push({ personnelId: bestCandidate.id, shiftIndex });
-                    personnelShiftsUsed[bestCandidate.id]++;
-                    personnelAssignedOnDay[dayIndex].add(bestCandidate.id);
-                    assignedInThisSlot++;
+                } else {
+                    // Logic for single or no skill requirement
+                    while (assignedInThisSlot < requiredCount) {
+                         const candidates = personnel
+                            .filter(p => {
+                                if (!p.isActive) return false;
+                                if ((personnelShiftsUsed[p.id] || 0) >= p.shifts) return false;
+                                if (personnelAssignedOnDay[dayIndex].has(p.id)) return false;
+                                
+                                const personSkills = p.skills || [];
+                                const hasRequiredSkill = machineSkills.length === 0 || personSkills.includes(machineSkills[0]);
+                                if (!hasRequiredSkill) return false;
+                                
+                                if (applyNoClopening && dayIndex > 0 && shiftIndex === 1) {
+                                     const workedPrevNight = machines.some(m => (assignments[`${m.id}-${dayIndex - 1}`] || []).some(a => a.personnelId === p.id && a.shiftIndex === 2));
+                                    if (workedPrevNight) return false;
+                                }
+                                return true;
+                            })
+                            .sort((a, b) => {
+                                const balanceA = ((a.shiftCounts?.second || 0) + 1) / ((a.shiftCounts?.first || 0) + 1);
+                                const balanceB = ((b.shiftCounts?.second || 0) + 1) / ((b.shiftCounts?.first || 0) + 1);
+                                if (shiftIndex === 1 && balanceA !== balanceB) return balanceB - balanceA;
+                                if (shiftIndex === 2 && balanceA !== balanceB) return balanceA - balanceB;
+
+                                if (applyPreferCrews) {
+                                    const crewA = crewMap[a.id];
+                                    const crewB = crewMap[b.id];
+                                    if (crewA?.preferredMachineId === machine.id && crewB?.preferredMachineId !== machine.id) return -1;
+                                    if (crewA?.preferredMachineId !== machine.id && crewB?.preferredMachineId === machine.id) return 1;
+                                    const assignmentsInSlot = assignments[assignmentKey]?.filter(as => as.shiftIndex === shiftIndex) || [];
+                                    const isCrewAPresent = assignmentsInSlot.some(as => crewA?.personnelIds.includes(as.personnelId));
+                                    const isCrewBPresent = assignmentsInSlot.some(as => crewB?.personnelIds.includes(as.personnelId));
+                                    if (isCrewAPresent && !isCrewBPresent) return -1;
+                                    if (!isCrewAPresent && isCrewBPresent) return 1;
+                                }
+
+                                if (applyEvenDistribution) {
+                                    const shiftsA = personnelShiftsUsed[a.id] || 0;
+                                    const shiftsB = personnelShiftsUsed[b.id] || 0;
+                                    if (shiftsA !== shiftsB) return shiftsA - shiftsB;
+                                }
+                                return b.skills.length - a.skills.length;
+                            });
+                        
+                        const bestCandidate = candidates[0];
+                        if (!bestCandidate) break;
+
+                        assignments[assignmentKey].push({ personnelId: bestCandidate.id, shiftIndex });
+                        personnelShiftsUsed[bestCandidate.id]++;
+                        personnelAssignedOnDay[dayIndex].add(bestCandidate.id);
+                        assignedInThisSlot++;
+                    }
                 }
             };
             
