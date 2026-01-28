@@ -134,28 +134,21 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
         return;
       }
       
-      // Check if this person is already working on a DIFFERENT machine on the target day.
-      const alreadyAssignedToDifferentMachine = Object.entries(newAssignments).some(([key, assignmentsList]) => {
-        const lastDashIndex = key.lastIndexOf('-');
-        if (lastDashIndex === -1) return false;
-
-        const assignedMachineId = key.substring(0, lastDashIndex);
-        const assignedDayIndex = parseInt(key.substring(lastDashIndex + 1), 10);
-        
-        if (isNaN(assignedDayIndex)) return false;
-
-        return (
-          assignedDayIndex === dayIndex && // It's the same day
-          assignedMachineId !== machineId && // But a different machine
-          (assignmentsList as Assignment[]).some(a => a.personnelId === personId) // And the person is assigned there
-        );
+      // Check if this person is already working ANY shift on the target day.
+      const isAlreadyWorkingThatDay = Object.entries(newAssignments).some(([key, assignmentsList]) => {
+          const keyDayIndex = parseInt(key.split('-').pop() || '-1', 10);
+          if (keyDayIndex !== dayIndex) {
+              return false; // Not the same day, so we don't care
+          }
+          // Check if the person is in the list of assignments for this entry on the correct day
+          return (assignmentsList as Assignment[]).some(a => a.personnelId === personId);
       });
 
-      if (alreadyAssignedToDifferentMachine) {
+      if (isAlreadyWorkingThatDay) {
         toast({
           variant: 'destructive',
           title: 'Assignment Error',
-          description: `${person.name} is already assigned to a different machine on ${days[dayIndex]}.`,
+          description: `${person.name} is already assigned to a shift on ${days[dayIndex]}.`,
         });
         return;
       }

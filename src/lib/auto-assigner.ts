@@ -15,9 +15,9 @@ export function runAutoAssigner(
         personnelShiftsUsed[p.id] = 0;
     });
 
-    // Tracks which machine a person is assigned to on a given day. Key: personnelId, Value: machineId
-    const personnelAssignedMachineOnDay: Record<number, Map<string, string>> = {
-        0: new Map(), 1: new Map(), 2: new Map(), 3: new Map(), 4: new Map(),
+    // Tracks if a person has been assigned any shift on a given day. Key: dayIndex, Value: Set of personnel IDs
+    const personnelAssignedOnDay: Record<number, Set<string>> = {
+        0: new Set(), 1: new Set(), 2: new Set(), 3: new Set(), 4: new Set(),
     };
 
     const applyNoClopening = profile.restrictions.includes('no-clopening');
@@ -52,9 +52,8 @@ export function runAutoAssigner(
                             if (!p.isActive) return false;
                             if ((personnelShiftsUsed[p.id] || 0) >= p.shifts) return false;
                             
-                            // A person can only work on one machine per day
-                            const assignedMachineId = personnelAssignedMachineOnDay[dayIndex].get(p.id);
-                            if (assignedMachineId && assignedMachineId !== machine.id) {
+                            // A person can only work one shift per day.
+                            if (personnelAssignedOnDay[dayIndex].has(p.id)) {
                                 return false;
                             }
                             
@@ -64,11 +63,6 @@ export function runAutoAssigner(
                             const hasRequiredSkills = machineSkills.length === 0 || machineSkills.some(skill => personSkills.includes(skill));
                             if (!hasRequiredSkills) return false;
                             
-                            // Check if already assigned to this specific machine-day-shift slot
-                            if (assignments[assignmentKey]?.some(a => a.personnelId === p.id && a.shiftIndex === shiftIndex)) {
-                                return false;
-                            }
-
                             // "No clopening" restriction check
                             if (applyNoClopening && dayIndex > 0 && shiftIndex === 1) {
                                 // Check all machines for previous day's shift 2
@@ -119,7 +113,7 @@ export function runAutoAssigner(
                     // All checks passed, assign person
                     assignments[assignmentKey].push({ personnelId: bestCandidate.id, shiftIndex });
                     personnelShiftsUsed[bestCandidate.id]++;
-                    personnelAssignedMachineOnDay[dayIndex].set(bestCandidate.id, machine.id);
+                    personnelAssignedOnDay[dayIndex].add(bestCandidate.id);
                     assignedInThisSlot++;
                 }
             };
