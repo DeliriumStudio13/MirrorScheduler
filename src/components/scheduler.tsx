@@ -10,7 +10,7 @@ import AppHeader from '@/components/header';
 import PersonnelPool from './personnel-pool';
 import WeeklyGrid from './weekly-grid';
 import { useFirestore, errorEmitter, FirestorePermissionError } from '@/firebase';
-import { doc, setDoc, writeBatch, getDocs, query, where, collection } from 'firebase/firestore';
+import { doc, setDoc, writeBatch, getDocs, query, where, collection, updateDoc } from 'firebase/firestore';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -105,7 +105,6 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
 
     const source: { machineId: string | null; dayIndex: number | null; shiftIndex: 1 | 2 | null } = JSON.parse(sourceStr);
     
-    // Prevent dragging from one schedule cell to another
     if (source.machineId !== null && targetMachineId !== null) {
       return;
     }
@@ -213,19 +212,15 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
 
   const handleRequirementChange = useCallback((requirement: Requirement, newHeadcount: number, shiftIndex: 1 | 2) => {
     if (isNaN(newHeadcount) || newHeadcount < 0) return;
-    
-    const newHeadcounts = { ...requirement.requiredHeadcounts };
-    if(shiftIndex === 1) {
-        newHeadcounts.shift1 = newHeadcount;
-    } else {
-        newHeadcounts.shift2 = newHeadcount;
-    }
 
     const reqRef = doc(firestore, 'requirements', requirement.id);
-    setDoc(reqRef, { requiredHeadcounts: newHeadcounts }, { merge: true })
+    const fieldToUpdate = shiftIndex === 1 ? 'requiredHeadcounts.shift1' : 'requiredHeadcounts.shift2';
+    
+    // Using updateDoc with dot notation to avoid overwriting the other shift's value
+    updateDoc(reqRef, { [fieldToUpdate]: newHeadcount })
         .catch(serverError => {
             toast({ variant: 'destructive', title: 'Update Failed', description: 'Could not save requirement change.' });
-            const permissionError = new FirestorePermissionError({ path: reqRef.path, operation: 'update', requestResourceData: { requiredHeadcounts: newHeadcounts } });
+            const permissionError = new FirestorePermissionError({ path: reqRef.path, operation: 'update', requestResourceData: { [fieldToUpdate]: newHeadcount } });
             errorEmitter.emit('permission-error', permissionError);
         });
 
