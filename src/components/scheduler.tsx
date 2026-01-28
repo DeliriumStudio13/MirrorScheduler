@@ -49,7 +49,6 @@ const skillIcons: { [key: string]: React.ElementType } = {
 
 export default function Scheduler({ initialMachines, initialPersonnel, initialSchedule, initialRequirements, selectedDate, setSelectedDate }: SchedulerProps) {
   const [schedule, setSchedule] = useState<Schedule>(initialSchedule);
-  const [requirements, setRequirements] = useState<Requirement[]>(initialRequirements);
   const [isDropping, setIsDropping] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
   const { toast } = useToast();
@@ -59,10 +58,6 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
     setSchedule(initialSchedule);
   }, [initialSchedule]);
 
-  useEffect(() => {
-    setRequirements(initialRequirements);
-  }, [initialRequirements]);
-
   const personnelMap = useMemo(() => {
     return (initialPersonnel || []).reduce((acc, p) => {
       acc[p.id] = p;
@@ -71,12 +66,12 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
   }, [initialPersonnel]);
   
   const requirementsMap = useMemo(() => {
-    if (!requirements) return {};
-    return requirements.reduce((acc, req) => {
+    if (!initialRequirements) return {};
+    return initialRequirements.reduce((acc, req) => {
         acc[`${req.machineId}-${req.dayIndex}`] = req;
         return acc;
     }, {} as Record<string, Requirement>);
-    }, [requirements]);
+    }, [initialRequirements]);
 
   const personnelWithShiftCounts = useMemo(() => {
     const usedShiftsMap = new Map<string, number>();
@@ -225,19 +220,16 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
     } else {
         newHeadcounts.shift2 = newHeadcount;
     }
-    const updatedRequirement = { ...requirement, requiredHeadcounts: newHeadcounts };
-    
-    setRequirements(prev => prev.map(r => r.id === requirement.id ? updatedRequirement : r));
 
     const reqRef = doc(firestore, 'requirements', requirement.id);
     setDoc(reqRef, { requiredHeadcounts: newHeadcounts }, { merge: true })
         .catch(serverError => {
-            setRequirements(prev => prev.map(r => r.id === requirement.id ? requirement : r)); // revert
+            toast({ variant: 'destructive', title: 'Update Failed', description: 'Could not save requirement change.' });
             const permissionError = new FirestorePermissionError({ path: reqRef.path, operation: 'update', requestResourceData: { requiredHeadcounts: newHeadcounts } });
             errorEmitter.emit('permission-error', permissionError);
         });
 
-  }, [firestore]);
+  }, [firestore, toast]);
 
 
   const handleClearSchedule = async () => {
@@ -341,7 +333,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
   };
 
 
-  if (!initialPersonnel || !initialMachines || !requirements) {
+  if (!initialPersonnel || !initialMachines || !initialRequirements) {
     return null; // Or a loading spinner
   }
 
