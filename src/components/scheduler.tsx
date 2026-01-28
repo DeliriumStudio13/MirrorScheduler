@@ -5,12 +5,12 @@ import { useState, useMemo, useCallback, DragEvent, useEffect } from 'react';
 import type { Machine, Personnel, Schedule, Day, Requirement } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
-import { Trash2, Save, Calendar as CalendarIcon, ChevronLeft, ChevronRight, CheckCircle2 } from 'lucide-react';
+import { Trash2, Save, Calendar as CalendarIcon, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import AppHeader from '@/components/header';
 import PersonnelPool from './personnel-pool';
 import WeeklyGrid from './weekly-grid';
 import { useFirestore, errorEmitter, FirestorePermissionError } from '@/firebase';
-import { doc, setDoc, writeBatch } from 'firebase/firestore';
+import { doc, setDoc, writeBatch, getDocs, query, where, collection } from 'firebase/firestore';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -51,6 +51,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
   const [schedule, setSchedule] = useState<Schedule>(initialSchedule);
   const [requirements, setRequirements] = useState<Requirement[]>(initialRequirements);
   const [isDropping, setIsDropping] = useState(false);
+  const [isPublishing, setIsPublishing] = useState(false);
   const { toast } = useToast();
   const firestore = useFirestore();
 
@@ -109,6 +110,11 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
 
     const source: { machineId: string | null; dayIndex: number | null; shiftIndex: 1 | 2 | null } = JSON.parse(sourceStr);
     
+    // Prevent dragging from one schedule cell to another
+    if (source.machineId !== null && targetMachineId !== null) {
+      return;
+    }
+    
     setIsDropping(true);
 
     try {
@@ -119,11 +125,6 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
         }
 
         const isMovingWithinSchedule = source.machineId !== null;
-
-        // Disallow moving from one schedule cell to another
-        if (isMovingWithinSchedule && targetMachineId !== null) {
-            return;
-        }
         
         // --- START MUTATION ---
         const newAssignments = JSON.parse(JSON.stringify(schedule.assignments));
@@ -161,9 +162,9 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
             if (!machine) return;
             const machineSkills = machine.requiredSkills || [];
             const personSkills = person.skills || [];
-            const hasRequiredSkills = machineSkills.length === 0 || machineSkills.some(skill => personSkills.includes(skill));
+            const hasRequiredSkills = machineSkills.length === 0 || machineSkills.every(skill => personSkills.includes(skill));
             if (!hasRequiredSkills) {
-                toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} does not have a required skill for ${machine.name}.` });
+                toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} does not have the required skills for ${machine.name}.` });
                 return;
             }
 
@@ -261,58 +262,67 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
 
   const handlePublishSchedule = async () => {
     if (!firestore || !schedule || !initialPersonnel) {
-        toast({ variant: 'destructive', title: 'Error', description: 'Data not loaded.' });
-        return;
-    }
-    if (schedule.isPublished) {
-        toast({ title: 'Info', description: 'This schedule has already been published.' });
-        return;
+      toast({ variant: 'destructive', title: 'Error', description: 'Data not loaded.' });
+      return;
     }
 
-    const personnelInSchedule = initialPersonnel.filter(p =>
-        Object.values(schedule.assignments).flat().some(a => a.personnelId === p.id)
-    );
-
-    if (personnelInSchedule.length === 0) {
-        toast({ title: 'Info', description: 'No one is assigned to this schedule. Nothing to publish.' });
-        return;
-    }
+    setIsPublishing(true);
 
     try {
-        const batch = writeBatch(firestore);
+      // Step 1: Mark the current schedule as published to include it in the calculation.
+      const currentScheduleRef = doc(firestore, 'schedules', schedule.id);
+      await setDoc(currentScheduleRef, { isPublished: true }, { merge: true });
 
-        personnelInSchedule.forEach(person => {
-            const weeklyCounts = { first: 0, second: 0 };
-            Object.values(schedule.assignments).flat().forEach(assignment => {
-                if (assignment.personnelId === person.id) {
-                    if (assignment.shiftIndex === 1) weeklyCounts.first++;
-                    else weeklyCounts.second++;
-                }
-            });
+      // Optimistically update local UI state for the current week.
+      setSchedule(prev => ({ ...prev, isPublished: true }));
 
-            if (weeklyCounts.first > 0 || weeklyCounts.second > 0) {
-                const personRef = doc(firestore, 'personnel', person.id);
-                const newFirst = (person.shiftCounts?.first || 0) + weeklyCounts.first;
-                const newSecond = (person.shiftCounts?.second || 0) + weeklyCounts.second;
-                batch.update(personRef, { shiftCounts: { first: newFirst, second: newSecond } });
+      // Step 2: Fetch all published schedules to recalculate history.
+      const schedulesQuery = query(collection(firestore, 'schedules'), where('isPublished', '==', true));
+      const schedulesSnapshot = await getDocs(schedulesQuery);
+      
+      // Step 3: Initialize total historical counts for every person.
+      const personnelShiftTotals: Record<string, { first: number, second: number }> = {};
+      initialPersonnel.forEach(p => {
+        personnelShiftTotals[p.id] = { first: 0, second: 0 };
+      });
+
+      // Step 4: Recalculate grand totals by iterating through all published schedules.
+      schedulesSnapshot.forEach(scheduleDoc => {
+        const publishedSchedule = scheduleDoc.data() as Schedule;
+        if (publishedSchedule.assignments) {
+          Object.values(publishedSchedule.assignments).flat().forEach(assignment => {
+            if (personnelShiftTotals[assignment.personnelId]) {
+              if (assignment.shiftIndex === 1) {
+                personnelShiftTotals[assignment.personnelId].first++;
+              } else {
+                personnelShiftTotals[assignment.personnelId].second++;
+              }
             }
-        });
+          });
+        }
+      });
 
-        const scheduleRef = doc(firestore, 'schedules', schedule.id);
-        batch.update(scheduleRef, { isPublished: true });
+      // Step 5: Batch update all personnel documents with the new grand totals.
+      const batch = writeBatch(firestore);
+      initialPersonnel.forEach(person => {
+        const personRef = doc(firestore, 'personnel', person.id);
+        batch.update(personRef, { shiftCounts: personnelShiftTotals[person.id] });
+      });
 
-        await batch.commit();
+      await batch.commit();
 
-        setSchedule(prev => ({ ...prev, isPublished: true }));
-
-        toast({
-            title: 'Schedule Published',
-            description: 'Personnel shift history has been updated.',
-        });
+      toast({
+        title: 'History Updated',
+        description: 'Personnel shift history has been successfully recalculated.',
+      });
 
     } catch (error) {
-        console.error("Failed to publish schedule: ", error);
-        toast({ variant: 'destructive', title: 'Publish Failed', description: 'An unexpected error occurred.' });
+      console.error("Failed to publish schedule and update history: ", error);
+      toast({ variant: 'destructive', title: 'Update Failed', description: 'An unexpected error occurred while updating history.' });
+      const permissionError = new FirestorePermissionError({ path: 'personnel or schedules', operation: 'write' });
+      errorEmitter.emit('permission-error', permissionError);
+    } finally {
+      setIsPublishing(false);
     }
   };
 
@@ -360,9 +370,9 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
               </div>
             </div>
             <div className='flex items-center gap-2'>
-              <Button onClick={handlePublishSchedule} disabled={schedule.isPublished}>
-                  {schedule.isPublished ? <CheckCircle2 className="mr-2 h-4 w-4" /> : <Save className="mr-2 h-4 w-4" />}
-                  {schedule.isPublished ? 'Published' : 'Publish Schedule'}
+              <Button onClick={handlePublishSchedule} disabled={isPublishing}>
+                  {isPublishing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+                  {isPublishing ? 'Updating...' : 'Publish & Update History'}
               </Button>
               <AlertDialog>
                 <AlertDialogTrigger asChild>
