@@ -115,34 +115,53 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
             return;
         }
 
-        // --- START VALIDATION ---
-        if (targetMachineId !== null && targetDayIndex !== null && targetShiftIndex !== null) {
-            
+        const isMovingWithinSchedule = source.machineId !== null && targetMachineId !== null;
+
+        // Disallow moving from one schedule cell to another
+        if (isMovingWithinSchedule) {
+            toast({
+                variant: 'destructive',
+                title: 'Operation Not Allowed',
+                description: 'To move an assigned person, first drag them back to the sidebar and then to the new slot.',
+            });
+            return;
+        }
+        
+        // --- START MUTATION ---
+        const newAssignments = JSON.parse(JSON.stringify(schedule.assignments));
+
+        // Case 1: Removing from schedule (drag from schedule to sidebar)
+        if (source.machineId !== null && source.dayIndex !== null && source.shiftIndex !== null && targetMachineId === null) {
+          const sourceKey = `${source.machineId}-${source.dayIndex}`;
+          if (newAssignments[sourceKey]) {
+            newAssignments[sourceKey] = (newAssignments[sourceKey] as Assignment[]).filter(
+              a => !(a.personnelId === personId && a.shiftIndex === source.shiftIndex)
+            );
+            if (newAssignments[sourceKey].length === 0) {
+              delete newAssignments[sourceKey];
+            }
+          }
+        }
+        
+        // Case 2: Adding to schedule (drag from sidebar to schedule)
+        if (source.machineId === null && targetMachineId !== null && targetDayIndex !== null && targetShiftIndex !== null) {
+             // --- START VALIDATION ---
             // Rule 1: One Shift Per Day
             // Check if this person is already assigned anywhere on the target day.
-            let assignmentOnTargetDay: { machineId: string, dayIndex: number, shiftIndex: 1|2 } | undefined;
+            let isAlreadyAssignedOnDay = false;
             for (const m of initialMachines) {
                 const key = `${m.id}-${targetDayIndex}`;
-                const assignment = (schedule.assignments[key] || []).find(a => a.personnelId === personId);
-                if (assignment) {
-                    assignmentOnTargetDay = { machineId: m.id, dayIndex: targetDayIndex, shiftIndex: assignment.shiftIndex };
+                if (schedule.assignments[key]?.some(a => a.personnelId === personId)) {
+                    isAlreadyAssignedOnDay = true;
                     break;
                 }
             }
-            
-            // A conflict exists if an assignment for this person exists on the target day,
-            // AND we are NOT moving that exact same assignment.
-            const isMovingTheSameAssignment = 
-                assignmentOnTargetDay &&
-                source.machineId === assignmentOnTargetDay.machineId &&
-                source.dayIndex === assignmentOnTargetDay.dayIndex &&
-                source.shiftIndex === assignmentOnTargetDay.shiftIndex;
 
-            if (assignmentOnTargetDay && !isMovingTheSameAssignment) {
+            if (isAlreadyAssignedOnDay) {
                 toast({
                     variant: 'destructive',
                     title: 'Assignment Error',
-                    description: `${person.name} is already assigned a shift on ${days[targetDayIndex]}.`
+                    description: `${person.name} is already assigned a shift on ${days[targetDayIndex]}.`,
                 });
                 return; // EXIT
             }
@@ -158,14 +177,11 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
                 return; // EXIT
             }
 
-            // Rule 3: Weekly Shift Limit Check (only if adding from pool)
-            const isNewAssignment = source.machineId === null;
-            if (isNewAssignment) {
-                const usedShifts = personnelWithShiftCounts.find(p => p.id === personId)?.usedShifts || 0;
-                if (usedShifts >= person.shifts) {
-                    toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} has no available shifts left.` });
-                    return; // EXIT
-                }
+            // Rule 3: Weekly Shift Limit Check
+            const usedShifts = personnelWithShiftCounts.find(p => p.id === personId)?.usedShifts || 0;
+            if (usedShifts >= person.shifts) {
+                toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} has no available shifts left.` });
+                return; // EXIT
             }
 
             // Rule 4: Slot Capacity Check
@@ -175,41 +191,27 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
             const assignmentsInSlot = schedule.assignments[targetKey] || [];
             const requiredCount = targetShiftIndex === 1 ? requirement.requiredHeadcounts.shift1 : requirement.requiredHeadcounts.shift2;
             const currentCountInShift = assignmentsInSlot.filter(a => a.shiftIndex === targetShiftIndex).length;
-            const isMovingToSameSlot = source.machineId === targetMachineId && source.dayIndex === targetDayIndex && source.shiftIndex === targetShiftIndex;
             
-            if (currentCountInShift >= requiredCount && !isMovingToSameSlot) {
+            if (currentCountInShift >= requiredCount) {
                 toast({ variant: 'destructive', title: 'Assignment Error', description: `${machine.name} is already at full capacity for this shift.` });
                 return; // EXIT
             }
-        }
-        
-        // --- END VALIDATION ---
-
-        // --- START MUTATION ---
-        const newAssignments = JSON.parse(JSON.stringify(schedule.assignments));
-        
-        // Remove from old slot (if it exists)
-        if (source.machineId !== null && source.dayIndex !== null && source.shiftIndex !== null) {
-          const sourceKey = `${source.machineId}-${source.dayIndex}`;
-          if (newAssignments[sourceKey]) {
-            newAssignments[sourceKey] = (newAssignments[sourceKey] as Assignment[]).filter(
-              a => !(a.personnelId === personId && a.shiftIndex === source.shiftIndex)
-            );
-            if (newAssignments[sourceKey].length === 0) {
-              delete newAssignments[sourceKey];
+            // --- END VALIDATION ---
+            
+            // Add to new slot
+            const targetKeyToAdd = `${targetMachineId}-${targetDayIndex}`;
+            if (!newAssignments[targetKeyToAdd]) {
+              newAssignments[targetKeyToAdd] = [];
             }
-          }
+            newAssignments[targetKeyToAdd].push({ personnelId: personId, shiftIndex: targetShiftIndex });
         }
         
-        // Add to new slot (if it's on the grid)
-        if (targetMachineId !== null && targetDayIndex !== null && targetShiftIndex !== null) {
-          const targetKey = `${targetMachineId}-${targetDayIndex}`;
-          if (!newAssignments[targetKey]) {
-            newAssignments[targetKey] = [];
-          }
-          newAssignments[targetKey].push({ personnelId: personId, shiftIndex: targetShiftIndex });
+        // This covers the case where nothing should happen (e.g. dragging from sidebar to sidebar)
+        if (JSON.stringify(schedule.assignments) === JSON.stringify(newAssignments)) {
+            return;
         }
 
+        // --- SAVE TO DB ---
         const newSchedule = { ...schedule, assignments: newAssignments };
         setSchedule(newSchedule);
 
@@ -220,6 +222,11 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
         setDoc(scheduleRef, writeData, { merge: true })
           .catch((serverError) => {
             setSchedule(originalSchedule); // Revert on error
+            toast({
+                variant: 'destructive',
+                title: 'Database Error',
+                description: 'Could not save the schedule change.',
+            });
             const permissionError = new FirestorePermissionError({
                 path: scheduleRef.path,
                 operation: 'update',
