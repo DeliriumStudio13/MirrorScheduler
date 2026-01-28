@@ -204,6 +204,10 @@
               "required": ["personnelId", "shiftIndex"]
             }
           }
+        },
+        "isPublished": {
+          "type": "boolean",
+          "description": "Indicates if the schedule has been finalized and its shifts counted towards personnel history."
         }
       },
       "required": [

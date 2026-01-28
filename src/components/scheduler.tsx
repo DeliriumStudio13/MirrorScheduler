@@ -2,15 +2,15 @@
 'use client';
 
 import { useState, useMemo, useCallback, DragEvent, useEffect } from 'react';
-import type { Machine, Personnel, Schedule, Day, Requirement, Assignment } from '@/lib/types';
+import type { Machine, Personnel, Schedule, Day, Requirement } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
-import { Trash2 } from 'lucide-react';
+import { Trash2, Save, Calendar as CalendarIcon, ChevronLeft, ChevronRight, CheckCircle2 } from 'lucide-react';
 import AppHeader from '@/components/header';
 import PersonnelPool from './personnel-pool';
 import WeeklyGrid from './weekly-grid';
 import { useFirestore, errorEmitter, FirestorePermissionError } from '@/firebase';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, setDoc, writeBatch } from 'firebase/firestore';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,7 +22,9 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
-import { Wand2 } from 'lucide-react'; // Default icon
+import { addDays, subDays, format } from 'date-fns';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Calendar } from '@/components/ui/calendar';
 
 
 const days: Day[] = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
@@ -32,17 +34,19 @@ interface SchedulerProps {
   initialPersonnel: Personnel[];
   initialSchedule: Schedule;
   initialRequirements: Requirement[];
+  selectedDate: Date;
+  setSelectedDate: (date: Date) => void;
 }
 
 const skillIcons: { [key: string]: React.ElementType } = {
-  milling: Wand2,
-  safety: Wand2,
-  'laser-op': Wand2,
-  assembly: Wand2,
-  default: Wand2,
+  milling: Save,
+  safety: Save,
+  'laser-op': Save,
+  assembly: Save,
+  default: Save,
 };
 
-export default function Scheduler({ initialMachines, initialPersonnel, initialSchedule, initialRequirements }: SchedulerProps) {
+export default function Scheduler({ initialMachines, initialPersonnel, initialSchedule, initialRequirements, selectedDate, setSelectedDate }: SchedulerProps) {
   const [schedule, setSchedule] = useState<Schedule>(initialSchedule);
   const [requirements, setRequirements] = useState<Requirement[]>(initialRequirements);
   const [isDropping, setIsDropping] = useState(false);
@@ -96,9 +100,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
     e.preventDefault();
     e.stopPropagation();
 
-    if (isDropping) {
-        return;
-    }
+    if (isDropping) return;
 
     const personId = e.dataTransfer.getData('personId');
     const sourceStr = e.dataTransfer.getData('source');
@@ -115,10 +117,10 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
             return;
         }
 
-        const isMovingWithinSchedule = source.machineId !== null && targetMachineId !== null;
+        const isMovingWithinSchedule = source.machineId !== null;
 
         // Disallow moving from one schedule cell to another
-        if (isMovingWithinSchedule) {
+        if (isMovingWithinSchedule && targetMachineId !== null) {
             return;
         }
         
@@ -126,11 +128,11 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
         const newAssignments = JSON.parse(JSON.stringify(schedule.assignments));
 
         // Case 1: Removing from schedule (drag from schedule to sidebar)
-        if (source.machineId !== null && source.dayIndex !== null && source.shiftIndex !== null && targetMachineId === null) {
+        if (isMovingWithinSchedule && targetMachineId === null) {
           const sourceKey = `${source.machineId}-${source.dayIndex}`;
           if (newAssignments[sourceKey]) {
-            newAssignments[sourceKey] = (newAssignments[sourceKey] as Assignment[]).filter(
-              a => !(a.personnelId === personId && a.shiftIndex === source.shiftIndex)
+            newAssignments[sourceKey] = newAssignments[sourceKey].filter(
+              (a: any) => !(a.personnelId === personId && a.shiftIndex === source.shiftIndex)
             );
             if (newAssignments[sourceKey].length === 0) {
               delete newAssignments[sourceKey];
@@ -139,29 +141,21 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
         }
         
         // Case 2: Adding to schedule (drag from sidebar to schedule)
-        if (source.machineId === null && targetMachineId !== null && targetDayIndex !== null && targetShiftIndex !== null) {
-             // --- START VALIDATION ---
-            // Rule 1: One Shift Per Day
-            // Check if this person is already assigned anywhere on the target day.
+        if (!isMovingWithinSchedule && targetMachineId !== null && targetDayIndex !== null && targetShiftIndex !== null) {
             let isAlreadyAssignedOnDay = false;
-            for (const m of initialMachines) {
-                const key = `${m.id}-${targetDayIndex}`;
-                if (schedule.assignments[key]?.some(a => a.personnelId === personId)) {
-                    isAlreadyAssignedOnDay = true;
-                    break;
+            for (const key in schedule.assignments) {
+                if (key.endsWith(`-${targetDayIndex}`)) {
+                    if (schedule.assignments[key]?.some(a => a.personnelId === personId)) {
+                        isAlreadyAssignedOnDay = true;
+                        break;
+                    }
                 }
             }
-
             if (isAlreadyAssignedOnDay) {
-                toast({
-                    variant: 'destructive',
-                    title: 'Assignment Error',
-                    description: `${person.name} is already assigned a shift on ${days[targetDayIndex]}.`,
-                });
-                return; // EXIT
+                toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} is already assigned a shift on ${days[targetDayIndex]}.` });
+                return;
             }
             
-            // Rule 2: Skills Check
             const machine = initialMachines.find(m => m.id === targetMachineId);
             if (!machine) return;
             const machineSkills = machine.requiredSkills || [];
@@ -169,17 +163,15 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
             const hasRequiredSkills = machineSkills.length === 0 || machineSkills.some(skill => personSkills.includes(skill));
             if (!hasRequiredSkills) {
                 toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} does not have a required skill for ${machine.name}.` });
-                return; // EXIT
+                return;
             }
 
-            // Rule 3: Weekly Shift Limit Check
             const usedShifts = personnelWithShiftCounts.find(p => p.id === personId)?.usedShifts || 0;
             if (usedShifts >= person.shifts) {
                 toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} has no available shifts left.` });
-                return; // EXIT
+                return;
             }
 
-            // Rule 4: Slot Capacity Check
             const requirement = requirementsMap[`${targetMachineId}-${targetDayIndex}`];
             if (!requirement) return;
             const targetKey = `${targetMachineId}-${targetDayIndex}`;
@@ -189,11 +181,9 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
             
             if (currentCountInShift >= requiredCount) {
                 toast({ variant: 'destructive', title: 'Assignment Error', description: `${machine.name} is already at full capacity for this shift.` });
-                return; // EXIT
+                return;
             }
-            // --- END VALIDATION ---
             
-            // Add to new slot
             const targetKeyToAdd = `${targetMachineId}-${targetDayIndex}`;
             if (!newAssignments[targetKeyToAdd]) {
               newAssignments[targetKeyToAdd] = [];
@@ -201,12 +191,10 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
             newAssignments[targetKeyToAdd].push({ personnelId: personId, shiftIndex: targetShiftIndex });
         }
         
-        // This covers the case where nothing should happen (e.g. dragging from sidebar to sidebar)
         if (JSON.stringify(schedule.assignments) === JSON.stringify(newAssignments)) {
             return;
         }
 
-        // --- SAVE TO DB ---
         const newSchedule = { ...schedule, assignments: newAssignments };
         setSchedule(newSchedule);
 
@@ -216,17 +204,9 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
         
         setDoc(scheduleRef, writeData, { merge: true })
           .catch((serverError) => {
-            setSchedule(originalSchedule); // Revert on error
-            toast({
-                variant: 'destructive',
-                title: 'Database Error',
-                description: 'Could not save the schedule change.',
-            });
-            const permissionError = new FirestorePermissionError({
-                path: scheduleRef.path,
-                operation: 'update',
-                requestResourceData: writeData,
-            });
+            setSchedule(originalSchedule);
+            toast({ variant: 'destructive', title: 'Database Error', description: 'Could not save the schedule change.' });
+            const permissionError = new FirestorePermissionError({ path: scheduleRef.path, operation: 'update', requestResourceData: writeData });
             errorEmitter.emit('permission-error', permissionError);
           });
     } finally {
@@ -251,11 +231,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
     setDoc(reqRef, { requiredHeadcounts: newHeadcounts }, { merge: true })
         .catch(serverError => {
             setRequirements(prev => prev.map(r => r.id === requirement.id ? requirement : r)); // revert
-            const permissionError = new FirestorePermissionError({
-                path: reqRef.path,
-                operation: 'update',
-                requestResourceData: { requiredHeadcounts: newHeadcounts },
-            });
+            const permissionError = new FirestorePermissionError({ path: reqRef.path, operation: 'update', requestResourceData: { requiredHeadcounts: newHeadcounts } });
             errorEmitter.emit('permission-error', permissionError);
         });
 
@@ -277,13 +253,66 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
       })
       .catch((serverError) => {
         setSchedule(originalSchedule); 
-        const permissionError = new FirestorePermissionError({
-            path: scheduleRef.path,
-            operation: 'update',
-            requestResourceData: writeData,
-        });
+        const permissionError = new FirestorePermissionError({ path: scheduleRef.path, operation: 'update', requestResourceData: writeData });
         errorEmitter.emit('permission-error', permissionError);
       });
+  };
+
+  const handlePublishSchedule = async () => {
+    if (!firestore || !schedule || !initialPersonnel) {
+        toast({ variant: 'destructive', title: 'Error', description: 'Data not loaded.' });
+        return;
+    }
+    if (schedule.isPublished) {
+        toast({ title: 'Info', description: 'This schedule has already been published.' });
+        return;
+    }
+
+    const personnelInSchedule = initialPersonnel.filter(p =>
+        Object.values(schedule.assignments).flat().some(a => a.personnelId === p.id)
+    );
+
+    if (personnelInSchedule.length === 0) {
+        toast({ title: 'Info', description: 'No one is assigned to this schedule. Nothing to publish.' });
+        return;
+    }
+
+    try {
+        const batch = writeBatch(firestore);
+
+        personnelInSchedule.forEach(person => {
+            const weeklyCounts = { first: 0, second: 0 };
+            Object.values(schedule.assignments).flat().forEach(assignment => {
+                if (assignment.personnelId === person.id) {
+                    if (assignment.shiftIndex === 1) weeklyCounts.first++;
+                    else weeklyCounts.second++;
+                }
+            });
+
+            if (weeklyCounts.first > 0 || weeklyCounts.second > 0) {
+                const personRef = doc(firestore, 'personnel', person.id);
+                const newFirst = (person.shiftCounts?.first || 0) + weeklyCounts.first;
+                const newSecond = (person.shiftCounts?.second || 0) + weeklyCounts.second;
+                batch.update(personRef, { shiftCounts: { first: newFirst, second: newSecond } });
+            }
+        });
+
+        const scheduleRef = doc(firestore, 'schedules', schedule.id);
+        batch.update(scheduleRef, { isPublished: true });
+
+        await batch.commit();
+
+        setSchedule(prev => ({ ...prev, isPublished: true }));
+
+        toast({
+            title: 'Schedule Published',
+            description: 'Personnel shift history has been updated.',
+        });
+
+    } catch (error) {
+        console.error("Failed to publish schedule: ", error);
+        toast({ variant: 'destructive', title: 'Publish Failed', description: 'An unexpected error occurred.' });
+    }
   };
 
 
@@ -304,9 +333,36 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
           <div className="mb-6 flex items-center justify-between">
             <div>
               <h1 className="text-3xl font-bold font-headline">Weekly Schedule</h1>
-              <p className="text-muted-foreground">Drag & drop personnel to assign them to machines.</p>
+              <div className="flex items-center gap-2 mt-1">
+                  <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => setSelectedDate(subDays(selectedDate, 7))}>
+                      <ChevronLeft className="h-4 w-4" />
+                  </Button>
+                  <Popover>
+                      <PopoverTrigger asChild>
+                          <Button variant="outline" className="w-[200px] justify-start text-left font-normal h-8">
+                              <CalendarIcon className="mr-2 h-4 w-4" />
+                              {`Week of ${format(selectedDate, 'MMM d, yyyy')}`}
+                          </Button>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-auto p-0">
+                          <Calendar
+                              mode="single"
+                              selected={selectedDate}
+                              onSelect={(date) => date && setSelectedDate(date)}
+                              initialFocus
+                          />
+                      </PopoverContent>
+                  </Popover>
+                  <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => setSelectedDate(addDays(selectedDate, 7))}>
+                      <ChevronRight className="h-4 w-4" />
+                  </Button>
+              </div>
             </div>
             <div className='flex items-center gap-2'>
+              <Button onClick={handlePublishSchedule} disabled={schedule.isPublished}>
+                  {schedule.isPublished ? <CheckCircle2 className="mr-2 h-4 w-4" /> : <Save className="mr-2 h-4 w-4" />}
+                  {schedule.isPublished ? 'Published' : 'Publish Schedule'}
+              </Button>
               <AlertDialog>
                 <AlertDialogTrigger asChild>
                   <Button variant="destructive">

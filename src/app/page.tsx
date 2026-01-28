@@ -16,6 +16,8 @@ export default function Home() {
   const router = useRouter();
   const firestore = useFirestore();
 
+  const [selectedDate, setSelectedDate] = useState(new Date());
+
   // Seed database once
   const [isSeeding, setIsSeeding] = useState(true);
   useEffect(() => {
@@ -44,7 +46,7 @@ export default function Home() {
   }, [firestore]);
   const { data: requirements, isLoading: isLoadingRequirements } = useCollection<Requirement>(requirementsQuery);
 
-  const scheduleId = useMemo(() => `week-${new Date().getFullYear()}-${getWeekNumber(new Date())}`, []);
+  const scheduleId = useMemo(() => `week-${selectedDate.getFullYear()}-${getWeekNumber(selectedDate)}`, [selectedDate]);
   const scheduleDocRef = useMemoFirebase(() => {
       if (!firestore) return null;
       return doc(firestore, 'schedules', scheduleId);
@@ -71,7 +73,7 @@ export default function Home() {
   }
 
   // The schedule can be null if it doesn't exist yet, create a default one.
-  const initialSchedule = schedule ?? { id: scheduleId, assignments: {} };
+  const initialSchedule = schedule ?? { id: scheduleId, assignments: {}, isPublished: false };
 
   return (
     <div className="flex h-screen w-full flex-col">
@@ -80,6 +82,8 @@ export default function Home() {
         initialPersonnel={personnel}
         initialSchedule={initialSchedule}
         initialRequirements={requirements}
+        selectedDate={selectedDate}
+        setSelectedDate={setSelectedDate}
       />
     </div>
   );

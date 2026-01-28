@@ -47,6 +47,7 @@ export type Schedule = {
     // key: "machineId-dayIndex", value: array of Assignment objects
     [key: string]: Assignment[];
   };
+  isPublished?: boolean;
 };
 
 export type Day = 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat' | 'Sun';
