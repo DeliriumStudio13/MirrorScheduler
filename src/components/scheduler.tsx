@@ -94,6 +94,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
     shiftIndex: 1 | 2 | null
   ) => {
     e.preventDefault();
+    e.stopPropagation();
     const personId = e.dataTransfer.getData('personId');
     const source = JSON.parse(e.dataTransfer.getData('source'));
     
