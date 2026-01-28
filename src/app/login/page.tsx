@@ -37,7 +37,7 @@ export default function LoginPage() {
         <LoginForm />
       </div>
       <footer className="absolute bottom-4 text-sm text-muted-foreground">
-        © Delirium State
+        ® Delirium State
       </footer>
     </div>
   );
