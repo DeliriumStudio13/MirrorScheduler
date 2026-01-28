@@ -1,3 +1,4 @@
+
 'use client';
 
 import { useState } from 'react';
@@ -101,8 +102,11 @@ function PersonnelForm({
       const collectionRef = collection(firestore, 'personnel');
       const newDocRef = doc(collectionRef); // auto-generate ID
       const personnelData: Personnel = {
-        ...data,
         id: newDocRef.id,
+        name: data.name,
+        skills: data.skills,
+        shifts: data.shifts,
+        isActive: data.isActive,
       };
 
       setDoc(newDocRef, personnelData).catch((serverError) => {
@@ -353,3 +357,5 @@ export function PersonnelClientPage({ initialPersonnel }: { initialPersonnel: Pe
         </div>
     );
 }
+
+    
