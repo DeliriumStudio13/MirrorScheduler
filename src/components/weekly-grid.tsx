@@ -58,7 +58,7 @@ export default function WeeklyGrid({ machines, days, schedule, personnelMap, ski
             {days.map((day, dayIndex) => {
                 const total = dailyTotals[dayIndex] || { assigned: 0, required: 0 };
                 return (
-                    <TableHead key={day} className="text-center">
+                    <TableHead key={day} className="text-center border-l">
                         <div>{day}</div>
                         <div className="text-xs font-normal text-muted-foreground">
                             {total.assigned} / {total.required}
@@ -151,7 +151,7 @@ export default function WeeklyGrid({ machines, days, schedule, personnelMap, ski
                 return (
                   <TableCell
                     key={`${machine.id}-${day}`}
-                    className="align-top p-1"
+                    className="align-top p-1 border-l"
                   >
                     {machine.hasTwoShifts ? (
                       <div className="flex flex-col gap-1">
