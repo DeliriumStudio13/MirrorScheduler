@@ -106,46 +106,46 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
       return;
     }
 
-    // A person cannot be assigned to more than one shift per day.
-    // This check is performed before making any modifications to the schedule state.
-    if (machineId !== null && dayIndex !== null && shiftIndex !== null) { // We are dropping on a shift slot
-        const assignmentsOnDay = [];
-        for (const key in schedule.assignments) {
-            if (key.endsWith(`-${dayIndex}`)) {
-                for (const assignment of schedule.assignments[key]) {
-                    if (assignment.personnelId === personId) {
-                        assignmentsOnDay.push(assignment);
-                    }
-                }
-            }
-        }
+    // If dropping into a valid shift slot, perform validation.
+    if (machineId !== null && dayIndex !== null && shiftIndex !== null) {
+      // Find all existing assignments for the person on the target day.
+      const existingAssignmentsOnDay: Assignment[] = [];
+      Object.entries(schedule.assignments).forEach(([key, assignmentList]) => {
+          const keyDayIndex = parseInt(key.split('-').pop() || '-1', 10);
+          if (keyDayIndex === dayIndex) {
+              assignmentList.forEach(assignment => {
+                  if (assignment.personnelId === personId) {
+                      existingAssignmentsOnDay.push(assignment);
+                  }
+              });
+          }
+      });
 
-        const isMovingFromPool = source.machineId === null;
-        const isMovingFromDifferentDay = source.dayIndex !== null && source.dayIndex !== dayIndex;
-        
-        // If adding a new assignment to this day (from pool or another day),
-        // there should be no existing assignments for that person.
-        if ((isMovingFromPool || isMovingFromDifferentDay) && assignmentsOnDay.length > 0) {
-            toast({
-                variant: 'destructive',
-                title: 'Assignment Error',
-                description: `${person.name} is already assigned a shift on ${days[dayIndex]}.`,
-            });
-            return;
-        }
+      const isMovingWithinDay = source.dayIndex === dayIndex;
 
-        // If moving within the same day, there must be exactly one assignment (the one being moved).
-        // If there's more than one, something is already wrong, so we block the move to prevent more errors.
-        const isMovingWithinDay = source.dayIndex === dayIndex;
-        if(isMovingWithinDay && assignmentsOnDay.length > 1) {
-             toast({
-                variant: 'destructive',
-                title: 'Assignment Error',
-                description: `${person.name} is already assigned to multiple shifts on ${days[dayIndex]}.`,
-            });
-            return;
-        }
+      // This is the core rule: A person can only have one shift per day.
+      // If we are moving from another day (or the pool) and there's already an assignment, it's an error.
+      if (!isMovingWithinDay && existingAssignmentsOnDay.length > 0) {
+        toast({
+            variant: 'destructive',
+            title: 'Assignment Error',
+            description: `${person.name} is already assigned a shift on ${days[dayIndex]}.`,
+        });
+        return;
+      }
+      
+      // If we are moving within the day, we expect to find exactly one assignment (the one we are moving).
+      // If we find more than one, it means the data is already inconsistent, so we block the move.
+      if (isMovingWithinDay && existingAssignmentsOnDay.length > 1) {
+         toast({
+            variant: 'destructive',
+            title: 'Assignment Error',
+            description: `${person.name} is already assigned to multiple shifts on ${days[dayIndex]}.`,
+        });
+        return;
+      }
     }
+
 
     const newAssignments = JSON.parse(JSON.stringify(schedule.assignments));
     const sourceKey = `${source.machineId}-${source.dayIndex}`;
@@ -177,7 +177,9 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
       }
       
       const usedShifts = personnelWithShiftCounts.find(p => p.id === personId)?.usedShifts || 0;
-      if ((source.machineId === null) && usedShifts >= person.shifts) {
+      const isMovingFromPool = source.machineId === null;
+      // Only check shift limit if adding from pool. Moving an existing shift doesn't consume a new one.
+      if (isMovingFromPool && usedShifts >= person.shifts) {
           toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} has no available shifts left.` });
           return;
       }

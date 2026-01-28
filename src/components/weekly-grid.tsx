@@ -160,13 +160,7 @@ export default function WeeklyGrid({ machines, days, schedule, personnelMap, ski
                         {renderShiftSlot(2)}
                       </div>
                     ) : (
-                      <div
-                        className="h-full"
-                        onDrop={(e) => onDrop(e, machine.id, dayIndex, 1)}
-                        onDragOver={handleDragOver}
-                      >
-                         {renderShiftSlot(1)}
-                      </div>
+                      renderShiftSlot(1)
                     )}
                   </TableCell>
                 );
