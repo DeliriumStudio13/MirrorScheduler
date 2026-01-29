@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useUser, useFirestore, useCollection, useMemoFirebase, errorEmitter, FirestorePermissionError } from '@/firebase';
-import { collection, doc, setDoc, deleteDoc, writeBatch } from 'firebase/firestore';
+import { collection, doc, setDoc, deleteDoc } from 'firebase/firestore';
 import type { Machine, Personnel, Schedule, Requirement, AutoAssignProfile, Restriction, Crew } from '@/lib/types';
-import { Loader2, Wand2, PlusCircle, Edit, Trash2, GripVertical } from 'lucide-react';
+import { Loader2, Wand2, PlusCircle, Edit, Trash2, GripVertical, Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react';
 import AppHeader from '@/components/header';
 import { getWeekNumber } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
@@ -22,6 +22,9 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
+import { addDays, subDays } from 'date-fns';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { ScrollArea } from '@/components/ui/scroll-area';
 
 const allRestrictions: { id: Restriction, label: string, description: string }[] = [
     { id: 'no-clopening', label: 'No "Clopening"', description: 'Prevents staff from working a closing shift one day and an opening shift the next.' },
@@ -196,6 +199,7 @@ export default function AutoAssignPage() {
   const [isAssigning, setIsAssigning] = useState<string | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingProfile, setEditingProfile] = useState<AutoAssignProfile | undefined>(undefined);
+  const [selectedDate, setSelectedDate] = useState(new Date());
 
   // Data Fetching
   const machinesQuery = useMemoFirebase(() => collection(firestore, 'machines'), [firestore]);
@@ -217,9 +221,9 @@ export default function AutoAssignPage() {
     if (!isUserLoading && !user) router.push('/login');
   }, [user, isUserLoading, router]);
 
-  const scheduleId = useMemo(() => `week-${new Date().getFullYear()}-${getWeekNumber(new Date())}`, []);
+  const scheduleId = useMemo(() => `week-${selectedDate.getFullYear()}-${getWeekNumber(selectedDate)}`, [selectedDate]);
 
-  const handleRunAutoAssign = async (profile: AutoAssignProfile) => {
+  const handleRunAutoAssign = (profile: AutoAssignProfile) => {
     if (!personnel || !machines || !requirements || !firestore || !crews) {
       toast({ variant: 'destructive', title: 'Error', description: 'Required data is not loaded yet.' });
       return;
@@ -229,50 +233,27 @@ export default function AutoAssignPage() {
     try {
         const newAssignmentsMap = runAutoAssigner(personnel, machines, requirements, profile, crews);
 
-        const weeklyShiftCounts: Record<string, { first: number, second: number }> = {};
-        
-        for (const key in newAssignmentsMap) {
-            for (const assignment of newAssignmentsMap[key]) {
-                if (!weeklyShiftCounts[assignment.personnelId]) {
-                    weeklyShiftCounts[assignment.personnelId] = { first: 0, second: 0 };
-                }
-                if (assignment.shiftIndex === 1) {
-                    weeklyShiftCounts[assignment.personnelId].first++;
-                } else {
-                    weeklyShiftCounts[assignment.personnelId].second++;
-                }
-            }
-        }
-
-        const batch = writeBatch(firestore);
-
-        // Update personnel shiftCounts
-        for (const personId in weeklyShiftCounts) {
-            const person = personnel.find(p => p.id === personId);
-            if (person) {
-                const personRef = doc(firestore, 'personnel', personId);
-                const newFirst = (person.shiftCounts?.first || 0) + weeklyShiftCounts[personId].first;
-                const newSecond = (person.shiftCounts?.second || 0) + weeklyShiftCounts[personId].second;
-                batch.update(personRef, { shiftCounts: { first: newFirst, second: newSecond } });
-            }
-        }
-        
-        // Save the schedule
         const scheduleRef = doc(firestore, 'schedules', scheduleId);
-        batch.set(scheduleRef, { id: scheduleId, assignments: newAssignmentsMap }, { merge: true });
-
-        await batch.commit();
-
-        toast({
-            title: 'Auto-Assignment Complete',
-            description: `The schedule has been generated using the "${profile.name}" profile.`,
-        });
-        router.push('/');
-
+        const scheduleData = { id: scheduleId, assignments: newAssignmentsMap };
+        
+        setDoc(scheduleRef, scheduleData, { merge: true })
+            .then(() => {
+                toast({
+                    title: 'Auto-Assignment Complete',
+                    description: `The schedule for Week ${getWeekNumber(selectedDate)} has been generated using the "${profile.name}" profile.`,
+                });
+                router.push('/');
+            })
+            .catch((serverError) => {
+                const permissionError = new FirestorePermissionError({ path: scheduleRef.path, operation: 'update', requestResourceData: scheduleData });
+                errorEmitter.emit('permission-error', permissionError);
+            })
+            .finally(() => {
+                 setIsAssigning(null);
+            });
     } catch (error) {
         console.error("Auto-assignment failed: ", error);
         toast({ variant: 'destructive', title: 'Auto-Assignment Failed', description: 'An unexpected error occurred.' });
-    } finally {
         setIsAssigning(null);
     }
   };
@@ -296,6 +277,22 @@ export default function AutoAssignPage() {
     setEditingProfile(undefined);
   };
 
+  const handleWeekSelect = (week: number) => {
+    const year = selectedDate.getFullYear();
+    const simple = new Date(year, 0, 1 + (week - 1) * 7);
+    const dow = simple.getDay();
+    const weekStart = simple;
+    // Get the Monday of the week
+    if (dow <= 4) {
+        weekStart.setDate(simple.getDate() - simple.getDay() + 1);
+    } else {
+        weekStart.setDate(simple.getDate() + 8 - simple.getDay());
+    }
+    setSelectedDate(new Date(weekStart));
+  };
+  
+  const yearWeeks = Array.from({ length: 53 }, (_, i) => i + 1);
+
   const isLoading = isUserLoading || isLoadingMachines || isLoadingPersonnel || isLoadingRequirements || isLoadingProfiles || isLoadingCrews;
 
   if (isLoading || !user) {
@@ -317,6 +314,31 @@ export default function AutoAssignPage() {
             <div>
               <h1 className="text-3xl font-bold font-headline">Auto-Assign Profiles</h1>
               <p className="text-muted-foreground">Manage and run profiles to automatically generate the weekly schedule.</p>
+               <div className="flex items-center gap-2 mt-4">
+                  <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => setSelectedDate(subDays(selectedDate, 7))}>
+                      <ChevronLeft className="h-4 w-4" />
+                  </Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="outline" className="w-[200px] justify-start text-left font-normal">
+                          <CalendarIcon className="mr-2 h-4 w-4" />
+                          <span>{`Week ${getWeekNumber(selectedDate)}`}</span>
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" className="w-[200px]">
+                      <ScrollArea className="h-72">
+                        {yearWeeks.map(week => (
+                          <DropdownMenuItem key={week} onClick={() => handleWeekSelect(week)}>
+                            Week {week}
+                          </DropdownMenuItem>
+                        ))}
+                      </ScrollArea>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => setSelectedDate(addDays(selectedDate, 7))}>
+                      <ChevronRight className="h-4 w-4" />
+                  </Button>
+              </div>
             </div>
              <Dialog open={isDialogOpen} onOpenChange={(isOpen) => { if (!isOpen) handleDialogClose(); setIsDialogOpen(isOpen); }}>
                 <DialogTrigger asChild>
