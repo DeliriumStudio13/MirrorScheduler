@@ -20,13 +20,22 @@ export default function CrewsPage() {
     }
   }, [user, isUserLoading, router]);
 
-  const crewsQuery = useMemoFirebase(() => collection(firestore, 'crews'), [firestore]);
+  const crewsQuery = useMemoFirebase(() => {
+    if (!firestore || !user) return null;
+    return collection(firestore, 'crews');
+  }, [firestore, user]);
   const { data: crews, isLoading: isLoadingCrews } = useCollection<Crew>(crewsQuery);
 
-  const personnelQuery = useMemoFirebase(() => collection(firestore, 'personnel'), [firestore]);
+  const personnelQuery = useMemoFirebase(() => {
+    if (!firestore || !user) return null;
+    return collection(firestore, 'personnel');
+  }, [firestore, user]);
   const { data: personnel, isLoading: isLoadingPersonnel } = useCollection<Personnel>(personnelQuery);
   
-  const machinesQuery = useMemoFirebase(() => query(collection(firestore, 'machines'), orderBy('name')), [firestore]);
+  const machinesQuery = useMemoFirebase(() => {
+    if (!firestore || !user) return null;
+    return query(collection(firestore, 'machines'), orderBy('name'));
+  }, [firestore, user]);
   const { data: machines, isLoading: isLoadingMachines } = useCollection<Machine>(machinesQuery);
 
   const isLoading = isLoadingCrews || isLoadingPersonnel || isLoadingMachines;

@@ -21,9 +21,9 @@ export default function MachinesPage() {
   }, [user, isUserLoading, router]);
 
   const machinesQuery = useMemoFirebase(() => {
-    if (!firestore) return null;
+    if (!firestore || !user) return null;
     return query(collection(firestore, 'machines'), orderBy('order'));
-  }, [firestore]);
+  }, [firestore, user]);
   const { data: machines, isLoading: isLoadingMachines } = useCollection<Machine>(machinesQuery);
 
   if (isUserLoading || isLoadingMachines || !machines || !user) {

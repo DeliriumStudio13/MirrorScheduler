@@ -28,28 +28,28 @@ export default function Home() {
   }, [user, firestore, isUserLoading]);
 
   const machinesQuery = useMemoFirebase(() => {
-      if (!firestore) return null;
+      if (!firestore || !user) return null;
       return query(collection(firestore, 'machines'), orderBy('order'));
-  }, [firestore]);
+  }, [firestore, user]);
   const { data: machines, isLoading: isLoadingMachines } = useCollection<Machine>(machinesQuery);
 
   const personnelQuery = useMemoFirebase(() => {
-      if (!firestore) return null;
+      if (!firestore || !user) return null;
       return collection(firestore, 'personnel');
-  }, [firestore]);
+  }, [firestore, user]);
   const { data: personnel, isLoading: isLoadingPersonnel } = useCollection<Personnel>(personnelQuery);
 
   const requirementsQuery = useMemoFirebase(() => {
-    if (!firestore) return null;
+    if (!firestore || !user) return null;
     return collection(firestore, 'requirements');
-  }, [firestore]);
+  }, [firestore, user]);
   const { data: requirements, isLoading: isLoadingRequirements } = useCollection<Requirement>(requirementsQuery);
 
   const scheduleId = useMemo(() => `week-${selectedDate.getFullYear()}-${getWeekNumber(selectedDate)}`, [selectedDate]);
   const scheduleDocRef = useMemoFirebase(() => {
-      if (!firestore) return null;
+      if (!firestore || !user) return null;
       return doc(firestore, 'schedules', scheduleId);
-  }, [firestore, scheduleId]);
+  }, [firestore, user, scheduleId]);
   const { data: schedule, isLoading: isLoadingSchedule } = useDoc<Schedule>(scheduleDocRef);
 
   useEffect(() => {

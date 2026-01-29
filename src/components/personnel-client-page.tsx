@@ -30,7 +30,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { useFirestore, errorEmitter, FirestorePermissionError, useCollection, useMemoFirebase } from '@/firebase';
+import { useFirestore, errorEmitter, FirestorePermissionError, useCollection, useMemoFirebase, useUser } from '@/firebase';
 import { doc, setDoc, deleteDoc, collection } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import {
@@ -199,12 +199,13 @@ export function PersonnelClientPage({ initialPersonnel }: { initialPersonnel: Pe
     const [isDialogOpen, setIsDialogOpen] = useState(false);
     const [editingPerson, setEditingPerson] = useState<Personnel | undefined>(undefined);
     const firestore = useFirestore();
+    const { user } = useUser();
     const { toast } = useToast();
 
     const skillsQuery = useMemoFirebase(() => {
-        if (!firestore) return null;
+        if (!firestore || !user) return null;
         return collection(firestore, 'skills');
-    }, [firestore]);
+    }, [firestore, user]);
     const { data: skills, isLoading: isLoadingSkills } = useCollection<Skill>(skillsQuery);
 
     const handleDialogClose = () => {

@@ -21,9 +21,9 @@ export default function SkillsPage() {
   }, [user, isUserLoading, router]);
 
   const skillsQuery = useMemoFirebase(() => {
-    if (!firestore) return null;
+    if (!firestore || !user) return null;
     return collection(firestore, 'skills');
-  }, [firestore]);
+  }, [firestore, user]);
   const { data: skills, isLoading: isLoadingSkills } = useCollection<Skill>(skillsQuery);
 
   if (isUserLoading || isLoadingSkills || !skills || !user) {

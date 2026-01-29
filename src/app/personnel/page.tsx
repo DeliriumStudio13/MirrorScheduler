@@ -21,9 +21,9 @@ export default function PersonnelPage() {
   }, [user, isUserLoading, router]);
 
   const personnelQuery = useMemoFirebase(() => {
-    if (!firestore) return null;
+    if (!firestore || !user) return null;
     return collection(firestore, 'personnel');
-  }, [firestore]);
+  }, [firestore, user]);
   const { data: personnel, isLoading: isLoadingPersonnel } = useCollection<Personnel>(personnelQuery);
 
   if (isUserLoading || isLoadingPersonnel || !personnel || !user) {

@@ -202,19 +202,34 @@ export default function AutoAssignPage() {
   const [selectedDate, setSelectedDate] = useState(new Date());
 
   // Data Fetching
-  const machinesQuery = useMemoFirebase(() => collection(firestore, 'machines'), [firestore]);
+  const machinesQuery = useMemoFirebase(() => {
+    if (!firestore || !user) return null;
+    return collection(firestore, 'machines');
+  }, [firestore, user]);
   const { data: machines, isLoading: isLoadingMachines } = useCollection<Machine>(machinesQuery);
 
-  const personnelQuery = useMemoFirebase(() => collection(firestore, 'personnel'), [firestore]);
+  const personnelQuery = useMemoFirebase(() => {
+    if (!firestore || !user) return null;
+    return collection(firestore, 'personnel');
+  }, [firestore, user]);
   const { data: personnel, isLoading: isLoadingPersonnel } = useCollection<Personnel>(personnelQuery);
 
-  const requirementsQuery = useMemoFirebase(() => collection(firestore, 'requirements'), [firestore]);
+  const requirementsQuery = useMemoFirebase(() => {
+    if (!firestore || !user) return null;
+    return collection(firestore, 'requirements');
+  }, [firestore, user]);
   const { data: requirements, isLoading: isLoadingRequirements } = useCollection<Requirement>(requirementsQuery);
   
-  const profilesQuery = useMemoFirebase(() => collection(firestore, 'auto-assign-profiles'), [firestore]);
+  const profilesQuery = useMemoFirebase(() => {
+    if (!firestore || !user) return null;
+    return collection(firestore, 'auto-assign-profiles');
+  }, [firestore, user]);
   const { data: profiles, isLoading: isLoadingProfiles } = useCollection<AutoAssignProfile>(profilesQuery);
   
-  const crewsQuery = useMemoFirebase(() => collection(firestore, 'crews'), [firestore]);
+  const crewsQuery = useMemoFirebase(() => {
+    if (!firestore || !user) return null;
+    return collection(firestore, 'crews');
+  }, [firestore, user]);
   const { data: crews, isLoading: isLoadingCrews } = useCollection<Crew>(crewsQuery);
 
   useEffect(() => {

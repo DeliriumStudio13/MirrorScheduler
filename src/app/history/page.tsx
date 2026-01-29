@@ -29,16 +29,16 @@ export default function HistoryPage() {
 
   // Fetch personnel data
   const personnelQuery = useMemoFirebase(() => {
-    if (!firestore) return null;
+    if (!firestore || !user) return null;
     return query(collection(firestore, 'personnel'), orderBy('name'));
-  }, [firestore]);
+  }, [firestore, user]);
   const { data: personnel, isLoading: isLoadingPersonnel } = useCollection<Personnel>(personnelQuery);
 
   // Fetch all schedules
   const schedulesQuery = useMemoFirebase(() => {
-    if (!firestore) return null;
+    if (!firestore || !user) return null;
     return collection(firestore, 'schedules');
-  }, [firestore]);
+  }, [firestore, user]);
   const { data: schedules, isLoading: isLoadingSchedules } = useCollection<Schedule>(schedulesQuery);
   
   // Memoize schedules map for quick lookup
