@@ -21,9 +21,11 @@ export function UserNav() {
   const auth = useAuth();
   const router = useRouter();
 
-  const signOut = async () => {
-    await firebaseSignOut(auth);
+  const signOut = () => {
+    // Navigate away first to unmount authenticated components.
     router.push('/login');
+    // Then, sign out in the background.
+    firebaseSignOut(auth);
   };
 
   if (loading) {
