@@ -23,6 +23,7 @@ export function runAutoAssigner(
     const applyEvenDistribution = profile.restrictions.includes('distribute-shifts-evenly');
     const applyPreferCrews = profile.restrictions.includes('prefer-crews');
     const applySkillCoverage = profile.restrictions.includes('maximize-skill-coverage');
+    const applyShiftBalancing = profile.restrictions.includes('balance-shift-types');
 
     const crewMap: Record<string, Crew> = {};
     if (applyPreferCrews) {
@@ -83,10 +84,12 @@ export function runAutoAssigner(
                                     if (aCovers !== bCovers) return bCovers - aCovers;
                                 }
 
-                                const balanceA = ((a.shiftCounts?.second || 0) + 1) / ((a.shiftCounts?.first || 0) + 1);
-                                const balanceB = ((b.shiftCounts?.second || 0) + 1) / ((b.shiftCounts?.first || 0) + 1);
-                                if (shiftIndex === 1 && balanceA !== balanceB) return balanceB - balanceA;
-                                if (shiftIndex === 2 && balanceA !== balanceB) return balanceA - balanceB;
+                                if (applyShiftBalancing) {
+                                    const balanceA = ((a.shiftCounts?.second || 0) + 1) / ((a.shiftCounts?.first || 0) + 1);
+                                    const balanceB = ((b.shiftCounts?.second || 0) + 1) / ((b.shiftCounts?.first || 0) + 1);
+                                    if (shiftIndex === 1 && balanceA !== balanceB) return balanceB - balanceA;
+                                    if (shiftIndex === 2 && balanceA !== balanceB) return balanceA - balanceB;
+                                }
 
                                 if (applyPreferCrews) {
                                     const crewA = crewMap[a.id];
@@ -137,10 +140,12 @@ export function runAutoAssigner(
                                 return true;
                             })
                             .sort((a, b) => {
-                                const balanceA = ((a.shiftCounts?.second || 0) + 1) / ((a.shiftCounts?.first || 0) + 1);
-                                const balanceB = ((b.shiftCounts?.second || 0) + 1) / ((b.shiftCounts?.first || 0) + 1);
-                                if (shiftIndex === 1 && balanceA !== balanceB) return balanceB - balanceA;
-                                if (shiftIndex === 2 && balanceA !== balanceB) return balanceA - balanceB;
+                                if (applyShiftBalancing) {
+                                    const balanceA = ((a.shiftCounts?.second || 0) + 1) / ((a.shiftCounts?.first || 0) + 1);
+                                    const balanceB = ((b.shiftCounts?.second || 0) + 1) / ((b.shiftCounts?.first || 0) + 1);
+                                    if (shiftIndex === 1 && balanceA !== balanceB) return balanceB - balanceA;
+                                    if (shiftIndex === 2 && balanceA !== balanceB) return balanceA - balanceB;
+                                }
 
                                 if (applyPreferCrews) {
                                     const crewA = crewMap[a.id];

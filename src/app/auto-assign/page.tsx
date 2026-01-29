@@ -25,7 +25,8 @@ import { Textarea } from '@/components/ui/textarea';
 const allRestrictions: { id: Restriction, label: string, description: string }[] = [
     { id: 'no-clopening', label: 'No "Clopening"', description: 'Prevents staff from working a closing shift one day and an opening shift the next.' },
     { id: 'distribute-shifts-evenly', label: 'Distribute Shifts Evenly', description: 'Attempts to balance the number of shifts assigned to each person.' },
-    { id: 'prefer-crews', label: 'Prefer Crews', description: 'Tries to assign members of a crew to the same machine.' },
+    { id: 'balance-shift-types', label: 'Balance 1st/2nd Shifts', description: 'Attempts to assign shifts to balance a person\'s historical ratio of 1st vs. 2nd shifts worked.' },
+    { id: 'prefer-crews', label: 'Prefer Crews', description: 'Tries to assign members of a crew to the same machine and shift.' },
     { id: 'maximize-skill-coverage', label: 'Maximize Skill Coverage', description: 'For machines needing multiple skills, prioritizes assignments that cover the most missing skills.' },
 ];
 
@@ -43,7 +44,7 @@ function ProfileForm({ profile, onClose }: { profile?: AutoAssignProfile, onClos
     defaultValues: profile || {
       name: '',
       description: '',
-      restrictions: ['no-clopening', 'maximize-skill-coverage'],
+      restrictions: ['no-clopening', 'maximize-skill-coverage', 'balance-shift-types'],
     },
   });
 
