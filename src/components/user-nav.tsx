@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useUser, useAuth } from "@/firebase";
@@ -24,7 +25,8 @@ export function UserNav() {
   const signOut = () => {
     // Navigate away first to unmount authenticated components.
     router.push('/login');
-    // Then, sign out in the background.
+    // Then, sign out in the background. This prevents data fetches on the old
+    // page from running without authentication.
     firebaseSignOut(auth);
   };
 
