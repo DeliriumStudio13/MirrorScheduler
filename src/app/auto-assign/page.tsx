@@ -26,6 +26,7 @@ const allRestrictions: { id: Restriction, label: string, description: string }[]
     { id: 'no-clopening', label: 'No "Clopening"', description: 'Prevents staff from working a closing shift one day and an opening shift the next.' },
     { id: 'distribute-shifts-evenly', label: 'Distribute Shifts Evenly', description: 'Attempts to balance the number of shifts assigned to each person.' },
     { id: 'prefer-crews', label: 'Prefer Crews', description: 'Tries to assign members of a crew to the same machine.' },
+    { id: 'maximize-skill-coverage', label: 'Maximize Skill Coverage', description: 'For machines needing multiple skills, prioritizes assignments that cover the most missing skills.' },
 ];
 
 const profileSchema = z.object({
@@ -42,7 +43,7 @@ function ProfileForm({ profile, onClose }: { profile?: AutoAssignProfile, onClos
     defaultValues: profile || {
       name: '',
       description: '',
-      restrictions: ['no-clopening'],
+      restrictions: ['no-clopening', 'maximize-skill-coverage'],
     },
   });
 
@@ -320,13 +321,20 @@ export default function AutoAssignPage() {
                         </div>
                     </CardHeader>
                     <CardContent className="flex-grow">
-                        <h4 className="text-sm font-medium mb-2">Active Restrictions:</h4>
+                        <h4 className="text-sm font-medium mb-2">Active Profile Restrictions:</h4>
                         <ul className="list-disc list-inside text-sm text-muted-foreground space-y-1">
-                            {(profile.restrictions || []).map(r => <li key={r}>{(allRestrictions.find(i => i.id === r) || {label: r}).label}</li>)}
-                            <li className='!text-gray-400'>Personnel skills must match machine skills</li>
-                            <li className='!text-gray-400'>Shift capacity must be respected</li>
-                            <li className='!text-gray-400'>Personnel can only work one shift per day</li>
-                            <li className='!text-gray-400'>Weekly shift limits are respected</li>
+                            {(profile.restrictions && profile.restrictions.length > 0) ?
+                                profile.restrictions.map(r => <li key={r}>{(allRestrictions.find(i => i.id === r) || {label: r}).label}</li>) :
+                                <li className="list-none italic">None selected</li>
+                            }
+                        </ul>
+                        <h4 className="text-sm font-medium mt-4 mb-2">Hard Constraints (Always On):</h4>
+                        <ul className="list-disc list-inside text-sm text-muted-foreground space-y-1">
+                            <li>Personnel must be active</li>
+                            <li>One assignment per person per day</li>
+                            <li>Weekly shift capacity respected</li>
+                            <li>Minimum one required skill per person</li>
+                            <li>Machine staffing is not exceeded</li>
                         </ul>
                     </CardContent>
                     <CardFooter>

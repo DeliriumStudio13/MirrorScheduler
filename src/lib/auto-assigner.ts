@@ -22,6 +22,7 @@ export function runAutoAssigner(
     const applyNoClopening = profile.restrictions.includes('no-clopening');
     const applyEvenDistribution = profile.restrictions.includes('distribute-shifts-evenly');
     const applyPreferCrews = profile.restrictions.includes('prefer-crews');
+    const applySkillCoverage = profile.restrictions.includes('maximize-skill-coverage');
 
     const crewMap: Record<string, Crew> = {};
     if (applyPreferCrews) {
@@ -76,9 +77,11 @@ export function runAutoAssigner(
                                 return true;
                             })
                             .sort((a, b) => {
-                                const aCovers = (a.skills || []).filter(s => uncoveredSkills.has(s)).length;
-                                const bCovers = (b.skills || []).filter(s => uncoveredSkills.has(s)).length;
-                                if (aCovers !== bCovers) return bCovers - aCovers;
+                                if (applySkillCoverage) {
+                                    const aCovers = (a.skills || []).filter(s => uncoveredSkills.has(s)).length;
+                                    const bCovers = (b.skills || []).filter(s => uncoveredSkills.has(s)).length;
+                                    if (aCovers !== bCovers) return bCovers - aCovers;
+                                }
 
                                 const balanceA = ((a.shiftCounts?.second || 0) + 1) / ((a.shiftCounts?.first || 0) + 1);
                                 const balanceB = ((b.shiftCounts?.second || 0) + 1) / ((b.shiftCounts?.first || 0) + 1);

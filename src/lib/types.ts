@@ -52,7 +52,7 @@ export type Schedule = {
 
 export type Day = 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat' | 'Sun';
 
-export type Restriction = 'no-clopening' | 'distribute-shifts-evenly' | 'prefer-crews';
+export type Restriction = 'no-clopening' | 'distribute-shifts-evenly' | 'prefer-crews' | 'maximize-skill-coverage';
 
 export interface AutoAssignProfile {
   id: string;
