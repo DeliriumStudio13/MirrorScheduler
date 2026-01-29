@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useUser, useFirestore, useCollection, useMemoFirebase, errorEmitter, FirestorePermissionError } from '@/firebase';
 import { collection, doc, setDoc, deleteDoc, writeBatch } from 'firebase/firestore';
 import type { Machine, Personnel, Schedule, Requirement, AutoAssignProfile, Restriction, Crew } from '@/lib/types';
-import { Loader2, Wand2, PlusCircle, Edit, Trash2 } from 'lucide-react';
+import { Loader2, Wand2, PlusCircle, Edit, Trash2, GripVertical } from 'lucide-react';
 import AppHeader from '@/components/header';
 import { getWeekNumber } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
@@ -14,13 +14,14 @@ import { Button } from '@/components/ui/button';
 import { runAutoAssigner } from '@/lib/auto-assigner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
-import { useForm, Controller } from 'react-hook-form';
+import { useForm, useController } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { cn } from '@/lib/utils';
 
 const allRestrictions: { id: Restriction, label: string, description: string }[] = [
     { id: 'no-clopening', label: 'No "Clopening"', description: 'Prevents staff from working a closing shift one day and an opening shift the next.' },
@@ -44,45 +45,76 @@ function ProfileForm({ profile, onClose }: { profile?: AutoAssignProfile, onClos
     defaultValues: profile || {
       name: '',
       description: '',
-      restrictions: ['no-clopening', 'maximize-skill-coverage', 'balance-shift-types'],
+      restrictions: ['maximize-skill-coverage', 'no-clopening', 'balance-shift-types', 'distribute-shifts-evenly', 'prefer-crews'],
     },
   });
 
+  const { field: restrictionsField } = useController({ name: 'restrictions', control });
+  const [restrictionToAdd, setRestrictionToAdd] = useState('');
+  const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+
   const onSubmit = (data: z.infer<typeof profileSchema>) => {
     let profileData: AutoAssignProfile;
+    const finalRestrictions = data.restrictions as Restriction[] || [];
 
     if (profile) {
-      // Update existing profile
       const docRef = doc(firestore, 'auto-assign-profiles', profile.id);
-      profileData = { ...profile, ...data, restrictions: (data.restrictions as Restriction[]) || [] };
+      profileData = { ...profile, ...data, restrictions: finalRestrictions };
       setDoc(docRef, profileData, { merge: true }).catch((serverError) => {
-          const permissionError = new FirestorePermissionError({
-              path: docRef.path,
-              operation: 'update',
-              requestResourceData: profileData,
-          });
+          const permissionError = new FirestorePermissionError({ path: docRef.path, operation: 'update', requestResourceData: profileData });
           errorEmitter.emit('permission-error', permissionError);
       });
       toast({ title: 'Success', description: 'Profile updated.' });
     } else {
-      // Create new profile
       const collectionRef = collection(firestore, 'auto-assign-profiles');
-      const newDocRef = doc(collectionRef); // auto-generate ID
-      profileData = { ...data, id: newDocRef.id, restrictions: (data.restrictions as Restriction[]) || [] };
-
+      const newDocRef = doc(collectionRef);
+      profileData = { ...data, id: newDocRef.id, restrictions: finalRestrictions };
       setDoc(newDocRef, profileData).catch((serverError) => {
-          const permissionError = new FirestorePermissionError({
-              path: newDocRef.path,
-              operation: 'create',
-              requestResourceData: profileData,
-          });
+          const permissionError = new FirestorePermissionError({ path: newDocRef.path, operation: 'create', requestResourceData: profileData });
           errorEmitter.emit('permission-error', permissionError);
       });
-
       toast({ title: 'Success', description: 'Profile added.' });
     }
     onClose();
   };
+
+  const handleAddRestriction = () => {
+    if (restrictionToAdd && !restrictionsField.value?.includes(restrictionToAdd)) {
+        restrictionsField.onChange([...(restrictionsField.value || []), restrictionToAdd]);
+        setRestrictionToAdd('');
+    }
+  };
+
+  const handleRemoveRestriction = (id: string) => {
+    restrictionsField.onChange(restrictionsField.value?.filter(r => r !== id));
+  };
+  
+  const handleDragStart = (e: React.DragEvent, index: number) => {
+    setDraggedIndex(index);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', index.toString());
+  };
+
+  const handleDragOver = (e: React.DragEvent, index: number) => {
+    e.preventDefault();
+  };
+
+  const handleDrop = (e: React.DragEvent, dropIndex: number) => {
+    e.preventDefault();
+    if (draggedIndex === null) return;
+    
+    const draggedItemContent = restrictionsField.value?.[draggedIndex];
+    if (!draggedItemContent) return;
+
+    const newRestrictions = restrictionsField.value?.filter((_, i) => i !== draggedIndex) || [];
+    newRestrictions.splice(dropIndex, 0, draggedItemContent);
+    restrictionsField.onChange(newRestrictions);
+    setDraggedIndex(null);
+  };
+  
+  const unselectedRestrictions = allRestrictions.filter(r => !restrictionsField.value?.includes(r.id));
+  const restrictionDetailsMap = new Map(allRestrictions.map(r => [r.id, r]));
+
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
@@ -96,43 +128,59 @@ function ProfileForm({ profile, onClose }: { profile?: AutoAssignProfile, onClos
         <Textarea id="description" {...register('description')} />
       </div>
       <div>
-        <Label>Restrictions</Label>
-        <div className="space-y-2 mt-2">
-            {allRestrictions.map((restriction) => (
-                <Controller
-                    key={restriction.id}
-                    name="restrictions"
-                    control={control}
-                    render={({ field }) => (
-                        <div className="flex items-start space-x-2 rounded-md border p-3">
-                           <Checkbox
-                                id={restriction.id}
-                                checked={field.value?.includes(restriction.id)}
-                                onCheckedChange={(checked) => {
-                                    const updated = checked
-                                        ? [...(field.value || []), restriction.id]
-                                        : (field.value || []).filter((value) => value !== restriction.id);
-                                    field.onChange(updated);
-                                }}
-                            />
-                            <div className="grid gap-1.5 leading-none">
-                                <label htmlFor={restriction.id} className="font-medium cursor-pointer">
-                                    {restriction.label}
-                                </label>
-                                <p className="text-muted-foreground text-sm">
-                                    {restriction.description}
-                                </p>
-                            </div>
+        <Label>Prioritized Restrictions</Label>
+        <div className="mt-2 space-y-2 rounded-md border p-2">
+            {(restrictionsField.value || []).map((id, index) => {
+                const restriction = restrictionDetailsMap.get(id as Restriction);
+                if (!restriction) return null;
+                return (
+                    <div
+                        key={id}
+                        draggable
+                        onDragStart={(e) => handleDragStart(e, index)}
+                        onDragOver={(e) => handleDragOver(e, index)}
+                        onDrop={(e) => handleDrop(e, index)}
+                        className={cn("flex items-center space-x-2 rounded-md border p-3 bg-background",
+                           draggedIndex === index ? "opacity-50" : ""
+                        )}
+                    >
+                        <GripVertical className="h-5 w-5 text-muted-foreground cursor-grab" />
+                        <div className="flex-1 grid gap-1.5 leading-none">
+                            <label className="font-medium">
+                                {index + 1}. {restriction.label}
+                            </label>
+                            <p className="text-muted-foreground text-sm">
+                                {restriction.description}
+                            </p>
                         </div>
-                    )}
-                />
-            ))}
+                        <Button type="button" variant="ghost" size="icon" onClick={() => handleRemoveRestriction(id)} className="text-destructive hover:text-destructive">
+                           <Trash2 className="h-4 w-4"/>
+                        </Button>
+                    </div>
+                )
+            })}
+             {(restrictionsField.value?.length || 0) === 0 && (
+                <p className="text-center text-sm text-muted-foreground py-4">No restrictions added.</p>
+             )}
+        </div>
+        <div className="flex items-center space-x-2 mt-2">
+            <Select value={restrictionToAdd} onValueChange={setRestrictionToAdd}>
+                <SelectTrigger>
+                    <SelectValue placeholder="Select a restriction to add..." />
+                </SelectTrigger>
+                <SelectContent>
+                    {unselectedRestrictions.map(r => (
+                        <SelectItem key={r.id} value={r.id}>{r.label}</SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+            <Button type="button" onClick={handleAddRestriction} disabled={!restrictionToAdd}>
+                Add
+            </Button>
         </div>
       </div>
       <DialogFooter className='pt-4'>
-        <DialogClose asChild>
-            <Button type="button" variant="secondary">Cancel</Button>
-        </DialogClose>
+        <DialogClose asChild><Button type="button" variant="secondary">Cancel</Button></DialogClose>
         <Button type="submit">Save Profile</Button>
       </DialogFooter>
     </form>
@@ -277,7 +325,7 @@ export default function AutoAssignPage() {
                         Create Profile
                     </Button>
                 </DialogTrigger>
-                <DialogContent>
+                <DialogContent className="sm:max-w-xl">
                     <DialogHeader>
                         <DialogTitle>{editingProfile ? 'Edit Profile' : 'Add New Profile'}</DialogTitle>
                     </DialogHeader>
@@ -322,8 +370,8 @@ export default function AutoAssignPage() {
                         </div>
                     </CardHeader>
                     <CardContent className="flex-grow">
-                        <h4 className="text-sm font-medium mb-2">Active Profile Restrictions:</h4>
-                        <ul className="list-disc list-inside text-sm text-muted-foreground space-y-1">
+                        <h4 className="text-sm font-medium mb-2">Active Profile Restrictions (In Order of Priority):</h4>
+                        <ul className="list-decimal list-inside text-sm text-muted-foreground space-y-1">
                             {(profile.restrictions && profile.restrictions.length > 0) ?
                                 profile.restrictions.map(r => <li key={r}>{(allRestrictions.find(i => i.id === r) || {label: r}).label}</li>) :
                                 <li className="list-none italic">None selected</li>
