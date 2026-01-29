@@ -21,10 +21,11 @@ export default function Home() {
   // Seed database in the background. It will check if data exists before writing.
   // This no longer blocks the initial page render.
   useEffect(() => {
-    if (user && firestore) {
+    // Only run seeding when auth state is resolved and user is logged in.
+    if (user && firestore && !isUserLoading) {
         seedDatabase(firestore);
     }
-  }, [user, firestore]);
+  }, [user, firestore, isUserLoading]);
 
   const machinesQuery = useMemoFirebase(() => {
       if (!firestore) return null;
