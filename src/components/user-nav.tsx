@@ -2,6 +2,7 @@
 
 import { useUser, useAuth } from "@/firebase";
 import { signOut as firebaseSignOut } from 'firebase/auth';
+import { useRouter } from "next/navigation";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,9 +19,11 @@ import { Loader2, LogOut, User as UserIcon } from "lucide-react";
 export function UserNav() {
   const { user, isUserLoading: loading } = useUser();
   const auth = useAuth();
+  const router = useRouter();
 
   const signOut = async () => {
     await firebaseSignOut(auth);
+    router.push('/login');
   };
 
   if (loading) {
