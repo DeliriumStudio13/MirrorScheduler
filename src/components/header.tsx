@@ -2,10 +2,11 @@ import { UserNav } from "@/components/user-nav";
 import { Icons } from "@/components/icons";
 import Link from "next/link";
 import { Button } from "./ui/button";
+import { cn } from "@/lib/utils";
 
-export default function AppHeader() {
+export default function AppHeader({ className }: { className?: string }) {
   return (
-    <header className="sticky top-0 z-40 w-full border-b bg-background">
+    <header className={cn("sticky top-0 z-40 w-full border-b bg-background", className)}>
       <div className="container flex h-16 items-center space-x-4 sm:justify-between sm:space-x-0">
         <div className="flex items-center gap-6 md:gap-10">
           <a href="/" className="flex items-center space-x-2">

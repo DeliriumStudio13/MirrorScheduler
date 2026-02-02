@@ -79,3 +79,26 @@
     @apply bg-background text-foreground;
   }
 }
+
+@layer utilities {
+    @media print {
+        .no-print {
+            display: none !important;
+        }
+        main {
+            padding: 0 !important;
+            margin: 0 !important;
+            overflow: visible !important;
+            width: 100% !important;
+            position: absolute !important;
+            top: 0 !important;
+            left: 0 !important;
+        }
+        body {
+            background-color: white !important;
+        }
+        .printable-area {
+            padding: 0 !important;
+        }
+    }
+}

@@ -4,7 +4,7 @@ import { useState, useMemo, useCallback, DragEvent, useEffect } from 'react';
 import type { Machine, Personnel, Schedule, Day, Requirement } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
-import { Trash2, Save, Calendar as CalendarIcon, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { Trash2, Save, Calendar as CalendarIcon, ChevronLeft, ChevronRight, Loader2, Printer } from 'lucide-react';
 import AppHeader from '@/components/header';
 import PersonnelPool from './personnel-pool';
 import WeeklyGrid from './weekly-grid';
@@ -355,15 +355,16 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
   return (
     <div className="flex h-screen w-full">
       <PersonnelPool
+        className="no-print"
         personnelData={personnelWithShiftCounts}
         skillIcons={skillIcons}
         onDrop={handleDrop}
       />
       <main className="flex flex-1 flex-col overflow-hidden">
-        <AppHeader />
-        <div className="flex-1 overflow-auto p-4 sm:p-6 lg:p-8">
+        <AppHeader className="no-print" />
+        <div className="flex-1 overflow-auto p-4 sm:p-6 lg:p-8 printable-area">
           <div className="mb-6 flex items-center justify-between">
-            <div>
+            <div className="no-print">
               <h1 className="text-3xl font-bold font-headline">Weekly Schedule</h1>
               <div className="flex items-center gap-2 mt-1">
                   <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => setSelectedDate(subDays(selectedDate, 7))}>
@@ -391,7 +392,11 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
                   </Button>
               </div>
             </div>
-            <div className='flex items-center gap-2'>
+            <div className='flex items-center gap-2 no-print'>
+              <Button variant="outline" onClick={() => window.print()}>
+                  <Printer className="mr-2 h-4 w-4" />
+                  Print PDF
+              </Button>
               <Button onClick={handlePublishSchedule} disabled={isPublishing}>
                   {isPublishing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
                   {isPublishing ? 'Updating...' : 'Publish & Update History'}

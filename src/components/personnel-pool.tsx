@@ -7,14 +7,16 @@ import { Separator } from '@/components/ui/separator';
 import PersonnelCard from './personnel-card';
 import { Users } from 'lucide-react';
 import type { Personnel } from '@/lib/types';
+import { cn } from '@/lib/utils';
 
 interface PersonnelPoolProps {
   personnelData: (Personnel & { usedShifts: number })[];
   skillIcons: { [key: string]: React.ElementType };
   onDrop: (e: DragEvent<HTMLDivElement>, machineId: string | null, dayIndex: number | null, shiftIndex: 1 | 2 | null) => void;
+  className?: string;
 }
 
-export default function PersonnelPool({ personnelData, skillIcons, onDrop }: PersonnelPoolProps) {
+export default function PersonnelPool({ personnelData, skillIcons, onDrop, className }: PersonnelPoolProps) {
 
   const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -22,7 +24,7 @@ export default function PersonnelPool({ personnelData, skillIcons, onDrop }: Per
 
   return (
     <aside
-      className="flex h-full w-full max-w-xs flex-col border-r bg-card"
+      className={cn("flex h-full w-full max-w-xs flex-col border-r bg-card", className)}
       onDrop={(e) => onDrop(e, null, null, null)}
       onDragOver={handleDragOver}
     >
