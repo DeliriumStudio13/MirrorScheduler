@@ -85,12 +85,10 @@ function MachineForm({
   });
 
   const onSubmit = (data: z.infer<typeof machineSchema>) => {
-    let machineData: Machine;
-
     if (machine) {
       // Update existing machine
       const docRef = doc(firestore, 'machines', machine.id);
-      machineData = { ...machine, ...data, requiredSkills: data.requiredSkills || [] };
+      const machineData = { ...machine, ...data, requiredSkills: data.requiredSkills || [] };
       setDoc(docRef, machineData, { merge: true }).catch((serverError) => {
           const permissionError = new FirestorePermissionError({
               path: docRef.path,
@@ -101,21 +99,49 @@ function MachineForm({
       });
       toast({ title: 'Success', description: 'Machine updated.' });
     } else {
-      // Create new machine
-      const collectionRef = collection(firestore, 'machines');
-      const newDocRef = doc(collectionRef); // auto-generate ID
-      machineData = { ...data, id: newDocRef.id, requiredSkills: data.requiredSkills || [], hasTwoShifts: data.hasTwoShifts || false };
+      // Create new machine and its default requirements
+      const batch = writeBatch(firestore);
+      
+      const machinesCollectionRef = collection(firestore, 'machines');
+      const newMachineDocRef = doc(machinesCollectionRef);
+      
+      const machineData: Machine = {
+        ...data,
+        id: newMachineDocRef.id,
+        requiredSkills: data.requiredSkills || [],
+        hasTwoShifts: data.hasTwoShifts || false,
+      };
+      batch.set(newMachineDocRef, machineData);
 
-      setDoc(newDocRef, machineData).catch((serverError) => {
+      // Create default requirements for Mon-Fri with a default of 1 person for shift 1.
+      const requirementsCollectionRef = collection(firestore, 'requirements');
+      for (let i = 0; i < 5; i++) {
+        const newReqDocRef = doc(requirementsCollectionRef, `req-${newMachineDocRef.id}-${i}`);
+        const reqData: Requirement = {
+          id: newReqDocRef.id,
+          machineId: newMachineDocRef.id,
+          dayIndex: i,
+          requiredHeadcounts: {
+            shift1: 1, // Sensible default
+            shift2: 0,
+          },
+        };
+        batch.set(newReqDocRef, reqData);
+      }
+
+      batch.commit()
+        .then(() => {
+          toast({ title: 'Success', description: 'Machine and default requirements added.' });
+        })
+        .catch((serverError) => {
+          // A generic error for the batch write is acceptable here.
           const permissionError = new FirestorePermissionError({
-              path: newDocRef.path,
-              operation: 'create',
-              requestResourceData: machineData,
+            path: 'batch-write-new-machine',
+            operation: 'write',
           });
           errorEmitter.emit('permission-error', permissionError);
-      });
-
-      toast({ title: 'Success', description: 'Machine added.' });
+          toast({ variant: 'destructive', title: 'Error', description: 'Could not create the new machine and its requirements.' });
+        });
     }
     onClose();
   };
