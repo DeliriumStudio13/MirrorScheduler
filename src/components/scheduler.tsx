@@ -59,8 +59,12 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
   const firestore = useFirestore();
 
   useEffect(() => {
-    setSchedule(initialSchedule);
-  }, [initialSchedule]);
+    // Only reset the local state if the schedule ID changes (i.e., a new week is selected).
+    // This prevents incoming data from Firestore from clobbering an optimistic local update.
+    if (initialSchedule.id !== schedule.id) {
+        setSchedule(initialSchedule);
+    }
+  }, [initialSchedule, schedule.id]);
 
   const personnelMap = useMemo(() => {
     return (initialPersonnel || []).reduce((acc, p) => {
