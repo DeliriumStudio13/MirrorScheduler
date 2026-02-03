@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useMemo, useCallback, DragEvent, useEffect } from 'react';
-import type { Machine, Personnel, Schedule, Day, Requirement } from '@/lib/types';
+import { useState, useMemo, useCallback, DragEvent } from 'react';
+import type { Machine, Personnel, Schedule, Day, Requirement, Assignment } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Trash2, Save, Calendar as CalendarIcon, ChevronLeft, ChevronRight, Loader2, Printer } from 'lucide-react';
@@ -51,20 +51,10 @@ const skillIcons: { [key: string]: React.ElementType } = {
   default: Save,
 };
 
-export default function Scheduler({ initialMachines, initialPersonnel, initialSchedule, initialRequirements, selectedDate, setSelectedDate }: SchedulerProps) {
-  const [schedule, setSchedule] = useState<Schedule>(initialSchedule);
-  const [isDropping, setIsDropping] = useState(false);
+export default function Scheduler({ initialMachines, initialPersonnel, initialSchedule: schedule, initialRequirements, selectedDate, setSelectedDate }: SchedulerProps) {
   const [isPublishing, setIsPublishing] = useState(false);
   const { toast } = useToast();
   const firestore = useFirestore();
-
-  useEffect(() => {
-    // Only reset the local state if the schedule ID changes (i.e., a new week is selected).
-    // This prevents incoming data from Firestore from clobbering an optimistic local update.
-    if (initialSchedule.id !== schedule.id) {
-        setSchedule(initialSchedule);
-    }
-  }, [initialSchedule, schedule.id]);
 
   const personnelMap = useMemo(() => {
     return (initialPersonnel || []).reduce((acc, p) => {
@@ -96,7 +86,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
   }, [initialPersonnel, schedule]);
 
 
-  const handleDrop = useCallback(async (
+  const handleDrop = useCallback((
     e: DragEvent<HTMLDivElement>,
     targetMachineId: string | null,
     targetDayIndex: number | null,
@@ -105,118 +95,110 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
     e.preventDefault();
     e.stopPropagation();
 
-    if (isDropping) return;
-
     const personId = e.dataTransfer.getData('personId');
     const sourceStr = e.dataTransfer.getData('source');
     if (!personId || !sourceStr) return;
 
     const source: { machineId: string | null; dayIndex: number | null; shiftIndex: 1 | 2 | null } = JSON.parse(sourceStr);
     
+    // Prevent dragging from one schedule slot to another. Must go via pool.
     if (source.machineId !== null && targetMachineId !== null) {
+      toast({ variant: 'destructive', title: 'Invalid Move', description: 'Please drag the person to the personnel pool first before re-assigning.' });
       return;
     }
     
-    setIsDropping(true);
+    const person = personnelMap[personId];
+    if (!person) {
+        console.error("Person not found");
+        return;
+    }
 
-    try {
-        const person = personnelMap[personId];
-        if (!person) {
-            console.error("Person not found");
-            return;
+    const isMovingWithinSchedule = source.machineId !== null;
+    const newAssignments = JSON.parse(JSON.stringify(schedule.assignments));
+
+    // Case 1: Removing from schedule (drag from schedule to sidebar)
+    if (isMovingWithinSchedule && targetMachineId === null) {
+      const sourceKey = `${source.machineId}-${source.dayIndex}`;
+      if (newAssignments[sourceKey]) {
+        newAssignments[sourceKey] = newAssignments[sourceKey].filter(
+          (a: any) => !(a.personnelId === personId && a.shiftIndex === source.shiftIndex)
+        );
+        if (newAssignments[sourceKey].length === 0) {
+          delete newAssignments[sourceKey];
         }
-
-        const isMovingWithinSchedule = source.machineId !== null;
-        
-        // --- START MUTATION ---
-        const newAssignments = JSON.parse(JSON.stringify(schedule.assignments));
-
-        // Case 1: Removing from schedule (drag from schedule to sidebar)
-        if (isMovingWithinSchedule && targetMachineId === null) {
-          const sourceKey = `${source.machineId}-${source.dayIndex}`;
-          if (newAssignments[sourceKey]) {
-            newAssignments[sourceKey] = newAssignments[sourceKey].filter(
-              (a: any) => !(a.personnelId === personId && a.shiftIndex === source.shiftIndex)
-            );
-            if (newAssignments[sourceKey].length === 0) {
-              delete newAssignments[sourceKey];
-            }
-          }
-        }
-        
-        // Case 2: Adding to schedule (drag from sidebar to schedule)
-        if (!isMovingWithinSchedule && targetMachineId !== null && targetDayIndex !== null && targetShiftIndex !== null) {
-            let isAlreadyAssignedOnDay = false;
-            for (const key in schedule.assignments) {
-                if (key.endsWith(`-${targetDayIndex}`)) {
-                    if (schedule.assignments[key]?.some(a => a.personnelId === personId)) {
-                        isAlreadyAssignedOnDay = true;
-                        break;
-                    }
+      }
+    }
+    
+    // Case 2: Adding to schedule (drag from sidebar to schedule)
+    else if (!isMovingWithinSchedule && targetMachineId !== null && targetDayIndex !== null && targetShiftIndex !== null) {
+        let isAlreadyAssignedOnDay = false;
+        for (const key in schedule.assignments) {
+            if (key.endsWith(`-${targetDayIndex}`)) {
+                if (schedule.assignments[key]?.some(a => a.personnelId === personId)) {
+                    isAlreadyAssignedOnDay = true;
+                    break;
                 }
             }
-            if (isAlreadyAssignedOnDay) {
-                toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} is already assigned a shift on ${days[targetDayIndex]}.` });
-                return;
-            }
-            
-            const machine = initialMachines.find(m => m.id === targetMachineId);
-            if (!machine) return;
-            const machineSkills = machine.requiredSkills || [];
-            const personSkills = person.skills || [];
-            const hasRequiredSkills = machineSkills.length === 0 || machineSkills.some(skill => personSkills.includes(skill));
-            if (!hasRequiredSkills) {
-                toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} does not have the required skills for ${machine.name}.` });
-                return;
-            }
-
-            const usedShifts = personnelWithShiftCounts.find(p => p.id === personId)?.usedShifts || 0;
-            if (usedShifts >= person.shifts) {
-                toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} has no available shifts left.` });
-                return;
-            }
-
-            const requirement = requirementsMap[`${targetMachineId}-${targetDayIndex}`];
-            if (!requirement) return;
-            const targetKey = `${targetMachineId}-${targetDayIndex}`;
-            const assignmentsInSlot = schedule.assignments[targetKey] || [];
-            const requiredCount = targetShiftIndex === 1 ? requirement.requiredHeadcounts.shift1 : requirement.requiredHeadcounts.shift2;
-            const currentCountInShift = assignmentsInSlot.filter(a => a.shiftIndex === targetShiftIndex).length;
-            
-            if (currentCountInShift >= requiredCount) {
-                toast({ variant: 'destructive', title: 'Assignment Error', description: `${machine.name} is already at full capacity for this shift.` });
-                return;
-            }
-            
-            const targetKeyToAdd = `${targetMachineId}-${targetDayIndex}`;
-            if (!newAssignments[targetKeyToAdd]) {
-              newAssignments[targetKeyToAdd] = [];
-            }
-            newAssignments[targetKeyToAdd].push({ personnelId: personId, shiftIndex: targetShiftIndex });
+        }
+        if (isAlreadyAssignedOnDay) {
+            toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} is already assigned a shift on ${days[targetDayIndex]}.` });
+            return;
         }
         
-        if (JSON.stringify(schedule.assignments) === JSON.stringify(newAssignments)) {
+        const machine = initialMachines.find(m => m.id === targetMachineId);
+        if (!machine) return;
+        const machineSkills = machine.requiredSkills || [];
+        const personSkills = person.skills || [];
+        const hasRequiredSkills = machineSkills.length === 0 || machineSkills.some(skill => personSkills.includes(skill));
+        if (!hasRequiredSkills) {
+            toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} does not have the required skills for ${machine.name}.` });
             return;
         }
 
-        const newSchedule = { ...schedule, assignments: newAssignments };
-        setSchedule(newSchedule);
+        const usedShifts = personnelWithShiftCounts.find(p => p.id === personId)?.usedShifts || 0;
+        if (usedShifts >= person.shifts) {
+            toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} has no available shifts left.` });
+            return;
+        }
 
-        const originalSchedule = schedule;
-        const scheduleRef = doc(firestore, 'schedules', newSchedule.id);
-        const writeData = { id: newSchedule.id, assignments: newSchedule.assignments };
+        const requirement = requirementsMap[`${targetMachineId}-${targetDayIndex}`];
+        if (!requirement) return;
+        const targetKey = `${targetMachineId}-${targetDayIndex}`;
+        const assignmentsInSlot = schedule.assignments[targetKey] || [];
+        const requiredCount = targetShiftIndex === 1 ? requirement.requiredHeadcounts.shift1 : requirement.requiredHeadcounts.shift2;
+        const currentCountInShift = assignmentsInSlot.filter(a => a.shiftIndex === targetShiftIndex).length;
         
-        setDoc(scheduleRef, writeData, { merge: true })
-          .catch((serverError) => {
-            setSchedule(originalSchedule);
-            toast({ variant: 'destructive', title: 'Database Error', description: 'Could not save the schedule change.' });
-            const permissionError = new FirestorePermissionError({ path: scheduleRef.path, operation: 'update', requestResourceData: writeData });
-            errorEmitter.emit('permission-error', permissionError);
-          });
-    } finally {
-        setIsDropping(false);
+        if (currentCountInShift >= requiredCount) {
+            toast({ variant: 'destructive', title: 'Assignment Error', description: `${machine.name} is already at full capacity for this shift.` });
+            return;
+        }
+        
+        const targetKeyToAdd = `${targetMachineId}-${targetDayIndex}`;
+        if (!newAssignments[targetKeyToAdd]) {
+          newAssignments[targetKeyToAdd] = [];
+        }
+        newAssignments[targetKeyToAdd].push({ personnelId: personId, shiftIndex: targetShiftIndex });
     }
-  }, [schedule, personnelMap, initialMachines, requirementsMap, personnelWithShiftCounts, toast, firestore, isDropping, days]);
+    else {
+        // This case handles dragging from sidebar to sidebar, or other invalid moves. Just ignore.
+        return;
+    }
+    
+    if (JSON.stringify(schedule.assignments) === JSON.stringify(newAssignments)) {
+        return;
+    }
+    
+    const scheduleRef = doc(firestore, 'schedules', schedule.id);
+    const writeData = { id: schedule.id, assignments: newAssignments };
+    
+    setDoc(scheduleRef, writeData, { merge: true })
+      .catch((serverError) => {
+        toast({ variant: 'destructive', title: 'Database Error', description: 'Could not save the schedule change.' });
+        const permissionError = new FirestorePermissionError({ path: scheduleRef.path, operation: 'update', requestResourceData: writeData });
+        errorEmitter.emit('permission-error', permissionError);
+      });
+
+  }, [schedule, personnelMap, initialMachines, requirementsMap, personnelWithShiftCounts, toast, firestore, days]);
 
   const handleRequirementChange = useCallback((requirement: Requirement, newHeadcount: number, shiftIndex: 1 | 2) => {
     if (isNaN(newHeadcount) || newHeadcount < 0) return;
@@ -224,7 +206,6 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
     const reqRef = doc(firestore, 'requirements', requirement.id);
     const fieldToUpdate = shiftIndex === 1 ? 'requiredHeadcounts.shift1' : 'requiredHeadcounts.shift2';
     
-    // Using updateDoc with dot notation to avoid overwriting the other shift's value
     updateDoc(reqRef, { [fieldToUpdate]: newHeadcount })
         .catch(serverError => {
             toast({ variant: 'destructive', title: 'Update Failed', description: 'Could not save requirement change.' });
@@ -236,20 +217,14 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
 
 
   const handleClearSchedule = async () => {
-    const clearedSchedule = { ...schedule, assignments: {} };
-    const originalSchedule = schedule; 
-
-    setSchedule(clearedSchedule); 
-
-    const scheduleRef = doc(firestore, 'schedules', clearedSchedule.id);
-    const writeData = { id: clearedSchedule.id, assignments: {} };
+    const scheduleRef = doc(firestore, 'schedules', schedule.id);
+    const writeData = { id: schedule.id, assignments: {} };
 
     setDoc(scheduleRef, writeData, { merge: true })
       .then(() => {
         toast({ title: 'Schedule Cleared', description: 'All assignments have been removed.' });
       })
       .catch((serverError) => {
-        setSchedule(originalSchedule); 
         const permissionError = new FirestorePermissionError({ path: scheduleRef.path, operation: 'update', requestResourceData: writeData });
         errorEmitter.emit('permission-error', permissionError);
       });
@@ -268,9 +243,6 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
 
     setDoc(currentScheduleRef, scheduleUpdateData, { merge: true })
       .then(async () => {
-        // Optimistically update local UI state
-        setSchedule(prev => ({ ...prev, isPublished: true }));
-
         try {
           const schedulesQuery = query(collection(firestore, 'schedules'), where('isPublished', '==', true));
           const schedulesSnapshot = await getDocs(schedulesQuery);
