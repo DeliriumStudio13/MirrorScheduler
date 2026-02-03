@@ -20,17 +20,17 @@ function getCrewScore(person: Personnel, context: SortContext): number {
 
     let score = 10; // Base score for being in a crew
 
+    // Add score if their crew prefers this machine
+    if (crew.preferredMachineId === context.machine.id) {
+        score += 20;
+    }
+
     // Add score if their crew is already on this shift (strongest preference)
     const assignmentKey = `${context.machine.id}-${context.dayIndex}`;
     const assignmentsInSlot = context.assignments[assignmentKey]?.filter(as => as.shiftIndex === context.shiftIndex) || [];
     const isCrewPresent = assignmentsInSlot.some(as => crew.personnelIds.includes(as.personnelId));
     if (isCrewPresent) {
         score += 30;
-    }
-
-    // Add score if their crew prefers this machine
-    if (crew.preferredMachineId === context.machine.id) {
-        score += 20;
     }
     
     return score;
@@ -113,8 +113,20 @@ export function runAutoAssigner(
 
 
     for (let dayIndex = 0; dayIndex < 5; dayIndex++) {
-        // Sort machines to prioritize those with more required skills, as they are harder to fill.
-        const sortedMachines = [...machines].sort((a, b) => (b.requiredSkills?.length || 0) - (a.requiredSkills?.length || 0));
+        // Sort machines to prioritize those preferred by crews if the restriction is active.
+        const crewPreferredMachineIds = new Set(crews.map(c => c.preferredMachineId).filter(Boolean));
+        
+        const sortedMachines = [...machines].sort((a, b) => {
+            if (sortRestrictions.includes('prefer-crews')) {
+                const aIsPreferred = crewPreferredMachineIds.has(a.id);
+                const bIsPreferred = crewPreferredMachineIds.has(b.id);
+                if (aIsPreferred && !bIsPreferred) return -1; // a comes first
+                if (!aIsPreferred && bIsPreferred) return 1;  // b comes first
+            }
+        
+            // As a tie-breaker, or if 'prefer-crews' is not active, sort by skill count (hardest to fill first)
+            return (b.requiredSkills?.length || 0) - (a.requiredSkills?.length || 0);
+        });
 
         for (const machine of sortedMachines) {
             const requirement = requirements.find(r => r.machineId === machine.id && r.dayIndex === dayIndex);
