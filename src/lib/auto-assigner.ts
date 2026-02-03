@@ -7,6 +7,7 @@ function sortCandidates(
     context: {
         machine: Machine;
         shiftIndex: 1 | 2;
+        dayIndex: number;
         assignments: Schedule['assignments'];
         personnelShiftsUsed: Record<string, number>;
         crewMap: Record<string, Crew>;
@@ -41,7 +42,7 @@ function sortCandidates(
                     if (crewA?.preferredMachineId !== context.machine.id && crewB?.preferredMachineId === context.machine.id) { sortValue = 1; break; }
 
                     // Prefer crew where a member is already in this slot
-                    const assignmentKey = `${context.machine.id}-${context.shiftIndex}`;
+                    const assignmentKey = `${context.machine.id}-${context.dayIndex}`;
                     const assignmentsInSlot = context.assignments[assignmentKey]?.filter(as => as.shiftIndex === context.shiftIndex) || [];
                     const isCrewAPresent = assignmentsInSlot.some(as => crewA?.personnelIds.includes(as.personnelId));
                     const isCrewBPresent = assignmentsInSlot.some(as => crewB?.personnelIds.includes(as.personnelId));
@@ -137,6 +138,7 @@ export function runAutoAssigner(
                     const sortContext = {
                         machine,
                         shiftIndex,
+                        dayIndex,
                         assignments,
                         personnelShiftsUsed,
                         crewMap,
