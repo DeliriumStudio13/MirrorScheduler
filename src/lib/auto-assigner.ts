@@ -18,22 +18,26 @@ function getCrewScore(person: Personnel, context: SortContext): number {
         return 0; // Not in a crew
     }
 
-    let score = 10; // Base score for being in a crew
-
-    // Add score if their crew prefers this machine
-    if (crew.preferredMachineId === context.machine.id) {
-        score += 20;
-    }
-
-    // Add score if their crew is already on this shift (strongest preference)
+    // Highest priority: a crewmate is already on this shift. This encourages grouping.
     const assignmentKey = `${context.machine.id}-${context.dayIndex}`;
     const assignmentsInSlot = context.assignments[assignmentKey]?.filter(as => as.shiftIndex === context.shiftIndex) || [];
-    const isCrewPresent = assignmentsInSlot.some(as => crew.personnelIds.includes(as.personnelId));
-    if (isCrewPresent) {
-        score += 30;
+    if (assignmentsInSlot.some(as => crew.personnelIds.includes(as.personnelId))) {
+        return 200; // Very high score for joining a crewmate
     }
-    
-    return score;
+
+    // Check for machine preference
+    if (crew.preferredMachineId) {
+        if (crew.preferredMachineId === context.machine.id) {
+            return 100; // High score for being on the preferred machine
+        } else {
+            // This person is in a crew, but their preference is for a different machine.
+            // Give them a negative score to deprioritize them for this slot.
+            return -100; 
+        }
+    }
+
+    // If in a crew but with no specific preferred machine, give a small bonus.
+    return 10;
 }
 
 
