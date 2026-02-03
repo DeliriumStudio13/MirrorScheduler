@@ -1,7 +1,8 @@
+
 'use client';
 
 import { useState, useMemo, useCallback, DragEvent } from 'react';
-import type { Machine, Personnel, Schedule, Day, Requirement, Assignment } from '@/lib/types';
+import type { Machine, Personnel, Schedule, Day, Requirement } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Trash2, Save, Calendar as CalendarIcon, ChevronLeft, ChevronRight, Loader2, Printer } from 'lucide-react';
@@ -35,10 +36,11 @@ import { getWeekNumber } from '@/lib/utils';
 const days: Day[] = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
 
 interface SchedulerProps {
-  initialMachines: Machine[];
-  initialPersonnel: Personnel[];
-  initialSchedule: Schedule;
-  initialRequirements: Requirement[];
+  machines: Machine[];
+  personnel: Personnel[];
+  schedule: Schedule;
+  onScheduleChange: (schedule: Schedule) => void;
+  requirements: Requirement[];
   selectedDate: Date;
   setSelectedDate: (date: Date) => void;
 }
@@ -51,25 +53,25 @@ const skillIcons: { [key: string]: React.ElementType } = {
   default: Save,
 };
 
-export default function Scheduler({ initialMachines, initialPersonnel, initialSchedule: schedule, initialRequirements, selectedDate, setSelectedDate }: SchedulerProps) {
+export default function Scheduler({ machines, personnel, schedule, onScheduleChange, requirements, selectedDate, setSelectedDate }: SchedulerProps) {
   const [isPublishing, setIsPublishing] = useState(false);
   const { toast } = useToast();
   const firestore = useFirestore();
 
   const personnelMap = useMemo(() => {
-    return (initialPersonnel || []).reduce((acc, p) => {
+    return (personnel || []).reduce((acc, p) => {
       acc[p.id] = p;
       return acc;
     }, {} as Record<string, Personnel>);
-  }, [initialPersonnel]);
+  }, [personnel]);
   
   const requirementsMap = useMemo(() => {
-    if (!initialRequirements) return {};
-    return initialRequirements.reduce((acc, req) => {
+    if (!requirements) return {};
+    return requirements.reduce((acc, req) => {
         acc[`${req.machineId}-${req.dayIndex}`] = req;
         return acc;
     }, {} as Record<string, Requirement>);
-    }, [initialRequirements]);
+    }, [requirements]);
 
   const personnelWithShiftCounts = useMemo(() => {
     const usedShiftsMap = new Map<string, number>();
@@ -79,11 +81,11 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
           usedShiftsMap.set(personId, (usedShiftsMap.get(personId) || 0) + 1);
       });
     }
-    return (initialPersonnel || []).map(p => ({
+    return (personnel || []).map(p => ({
       ...p,
       usedShifts: usedShiftsMap.get(p.id) || 0,
     })).filter(p => p.isActive);
-  }, [initialPersonnel, schedule]);
+  }, [personnel, schedule]);
 
 
   const handleDrop = useCallback((
@@ -101,7 +103,6 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
 
     const source: { machineId: string | null; dayIndex: number | null; shiftIndex: 1 | 2 | null } = JSON.parse(sourceStr);
     
-    // Prevent dragging from one schedule slot to another. Must go via pool.
     if (source.machineId !== null && targetMachineId !== null) {
       toast({ variant: 'destructive', title: 'Invalid Move', description: 'Please drag the person to the personnel pool first before re-assigning.' });
       return;
@@ -116,7 +117,6 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
     const isMovingWithinSchedule = source.machineId !== null;
     const newAssignments = JSON.parse(JSON.stringify(schedule.assignments));
 
-    // Case 1: Removing from schedule (drag from schedule to sidebar)
     if (isMovingWithinSchedule && targetMachineId === null) {
       const sourceKey = `${source.machineId}-${source.dayIndex}`;
       if (newAssignments[sourceKey]) {
@@ -127,10 +127,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
           delete newAssignments[sourceKey];
         }
       }
-    }
-    
-    // Case 2: Adding to schedule (drag from sidebar to schedule)
-    else if (!isMovingWithinSchedule && targetMachineId !== null && targetDayIndex !== null && targetShiftIndex !== null) {
+    } else if (!isMovingWithinSchedule && targetMachineId !== null && targetDayIndex !== null && targetShiftIndex !== null) {
         let isAlreadyAssignedOnDay = false;
         for (const key in schedule.assignments) {
             if (key.endsWith(`-${targetDayIndex}`)) {
@@ -145,7 +142,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
             return;
         }
         
-        const machine = initialMachines.find(m => m.id === targetMachineId);
+        const machine = machines.find(m => m.id === targetMachineId);
         if (!machine) return;
         const machineSkills = machine.requiredSkills || [];
         const personSkills = person.skills || [];
@@ -180,7 +177,6 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
         newAssignments[targetKeyToAdd].push({ personnelId: personId, shiftIndex: targetShiftIndex });
     }
     else {
-        // This case handles dragging from sidebar to sidebar, or other invalid moves. Just ignore.
         return;
     }
     
@@ -188,17 +184,9 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
         return;
     }
     
-    const scheduleRef = doc(firestore, 'schedules', schedule.id);
-    const writeData = { id: schedule.id, assignments: newAssignments };
-    
-    setDoc(scheduleRef, writeData, { merge: true })
-      .catch((serverError) => {
-        toast({ variant: 'destructive', title: 'Database Error', description: 'Could not save the schedule change.' });
-        const permissionError = new FirestorePermissionError({ path: scheduleRef.path, operation: 'update', requestResourceData: writeData });
-        errorEmitter.emit('permission-error', permissionError);
-      });
+    onScheduleChange({ ...schedule, assignments: newAssignments });
 
-  }, [schedule, personnelMap, initialMachines, requirementsMap, personnelWithShiftCounts, toast, firestore, days]);
+  }, [schedule, onScheduleChange, personnelMap, machines, requirementsMap, personnelWithShiftCounts, toast, days]);
 
   const handleRequirementChange = useCallback((requirement: Requirement, newHeadcount: number, shiftIndex: 1 | 2) => {
     if (isNaN(newHeadcount) || newHeadcount < 0) return;
@@ -212,26 +200,16 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
             const permissionError = new FirestorePermissionError({ path: reqRef.path, operation: 'update', requestResourceData: { [fieldToUpdate]: newHeadcount } });
             errorEmitter.emit('permission-error', permissionError);
         });
-
   }, [firestore, toast]);
 
 
-  const handleClearSchedule = async () => {
-    const scheduleRef = doc(firestore, 'schedules', schedule.id);
-    const writeData = { id: schedule.id, assignments: {} };
-
-    setDoc(scheduleRef, writeData, { merge: true })
-      .then(() => {
-        toast({ title: 'Schedule Cleared', description: 'All assignments have been removed.' });
-      })
-      .catch((serverError) => {
-        const permissionError = new FirestorePermissionError({ path: scheduleRef.path, operation: 'update', requestResourceData: writeData });
-        errorEmitter.emit('permission-error', permissionError);
-      });
+  const handleClearSchedule = () => {
+    onScheduleChange({ ...schedule, assignments: {} });
+    toast({ title: 'Schedule Cleared', description: 'All assignments have been removed.' });
   };
 
   const handlePublishSchedule = () => {
-    if (!firestore || !schedule || !initialPersonnel) {
+    if (!firestore || !schedule || !personnel) {
       toast({ variant: 'destructive', title: 'Error', description: 'Data not loaded.' });
       return;
     }
@@ -248,7 +226,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
           const schedulesSnapshot = await getDocs(schedulesQuery);
 
           const personnelShiftTotals: Record<string, { first: number, second: number }> = {};
-          initialPersonnel.forEach(p => {
+          personnel.forEach(p => {
             personnelShiftTotals[p.id] = { first: 0, second: 0 };
           });
 
@@ -268,7 +246,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
           });
 
           const batch = writeBatch(firestore);
-          initialPersonnel.forEach(person => {
+          personnel.forEach(person => {
             const personRef = doc(firestore, 'personnel', person.id);
             const shiftCountsData = { shiftCounts: personnelShiftTotals[person.id] };
             batch.update(personRef, shiftCountsData);
@@ -280,7 +258,6 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
               description: 'Personnel shift history has been successfully recalculated.',
             });
           }).catch(() => {
-            // Emitting a specific error for the batch write failure
             const permissionError = new FirestorePermissionError({
               path: 'personnel (batch update)',
               operation: 'write',
@@ -294,7 +271,6 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
         }
       })
       .catch(() => {
-        // Emitting a specific error for the initial schedule update failure
         const permissionError = new FirestorePermissionError({ 
             path: currentScheduleRef.path, 
             operation: 'update', 
@@ -312,7 +288,6 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
     const simple = new Date(year, 0, 1 + (week - 1) * 7);
     const dow = simple.getDay();
     const weekStart = simple;
-    // Get the Monday of the week
     if (dow <= 4) {
         weekStart.setDate(simple.getDate() - simple.getDay() + 1);
     } else {
@@ -324,7 +299,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
   const yearWeeks = Array.from({ length: 53 }, (_, i) => i + 1);
 
 
-  if (!initialPersonnel || !initialMachines || !initialRequirements) {
+  if (!personnel || !machines || !requirements) {
     return null; // Or a loading spinner
   }
 
@@ -400,7 +375,7 @@ export default function Scheduler({ initialMachines, initialPersonnel, initialSc
             </div>
           </div>
           <WeeklyGrid
-            machines={initialMachines}
+            machines={machines}
             days={days}
             schedule={schedule}
             personnelMap={personnelMap}
