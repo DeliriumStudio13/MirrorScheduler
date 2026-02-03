@@ -2,7 +2,7 @@
 'use client';
 
 import { useState, useMemo, useCallback, DragEvent } from 'react';
-import type { Machine, Personnel, Schedule, Day, Requirement } from '@/lib/types';
+import type { Machine, Personnel, Schedule, Day, Requirement, Assignment } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Trash2, Save, Calendar as CalendarIcon, ChevronLeft, ChevronRight, Loader2, Printer } from 'lucide-react';
@@ -39,7 +39,8 @@ interface SchedulerProps {
   machines: Machine[];
   personnel: Personnel[];
   schedule: Schedule;
-  onScheduleChange: (schedule: Schedule) => void;
+  onAssignmentChange: (action: 'assign' | 'unassign', payload: { personnelId: string; machineId: string; dayIndex: number; shiftIndex: 1 | 2; }) => void;
+  onClearSchedule: () => void;
   requirements: Requirement[];
   selectedDate: Date;
   setSelectedDate: (date: Date) => void;
@@ -53,7 +54,7 @@ const skillIcons: { [key: string]: React.ElementType } = {
   default: Save,
 };
 
-export default function Scheduler({ machines, personnel, schedule, onScheduleChange, requirements, selectedDate, setSelectedDate }: SchedulerProps) {
+export default function Scheduler({ machines, personnel, schedule, onAssignmentChange, onClearSchedule, requirements, selectedDate, setSelectedDate }: SchedulerProps) {
   const [isPublishing, setIsPublishing] = useState(false);
   const { toast } = useToast();
   const firestore = useFirestore();
@@ -103,6 +104,8 @@ export default function Scheduler({ machines, personnel, schedule, onScheduleCha
 
     const source: { machineId: string | null; dayIndex: number | null; shiftIndex: 1 | 2 | null } = JSON.parse(sourceStr);
     
+    // Prevent dragging from one schedule slot directly to another to simplify logic.
+    // User must drag back to pool first.
     if (source.machineId !== null && targetMachineId !== null) {
       toast({ variant: 'destructive', title: 'Invalid Move', description: 'Please drag the person to the personnel pool first before re-assigning.' });
       return;
@@ -114,20 +117,20 @@ export default function Scheduler({ machines, personnel, schedule, onScheduleCha
         return;
     }
 
-    const isMovingWithinSchedule = source.machineId !== null;
-    const newAssignments = JSON.parse(JSON.stringify(schedule.assignments));
+    const isMovingFromSchedule = source.machineId !== null;
 
-    if (isMovingWithinSchedule && targetMachineId === null) {
-      const sourceKey = `${source.machineId}-${source.dayIndex}`;
-      if (newAssignments[sourceKey]) {
-        newAssignments[sourceKey] = newAssignments[sourceKey].filter(
-          (a: any) => !(a.personnelId === personId && a.shiftIndex === source.shiftIndex)
-        );
-        if (newAssignments[sourceKey].length === 0) {
-          delete newAssignments[sourceKey];
-        }
-      }
-    } else if (!isMovingWithinSchedule && targetMachineId !== null && targetDayIndex !== null && targetShiftIndex !== null) {
+    // UNASSIGN: Dragging from a schedule slot to the personnel pool
+    if (isMovingFromSchedule && targetMachineId === null) {
+      onAssignmentChange('unassign', {
+        personnelId: personId,
+        machineId: source.machineId!,
+        dayIndex: source.dayIndex!,
+        shiftIndex: source.shiftIndex!
+      });
+    } 
+    // ASSIGN: Dragging from the personnel pool to a schedule slot
+    else if (!isMovingFromSchedule && targetMachineId !== null && targetDayIndex !== null && targetShiftIndex !== null) {
+        // --- Start Validation ---
         let isAlreadyAssignedOnDay = false;
         for (const key in schedule.assignments) {
             if (key.endsWith(`-${targetDayIndex}`)) {
@@ -169,24 +172,22 @@ export default function Scheduler({ machines, personnel, schedule, onScheduleCha
             toast({ variant: 'destructive', title: 'Assignment Error', description: `${machine.name} is already at full capacity for this shift.` });
             return;
         }
+        // --- End Validation ---
         
-        const targetKeyToAdd = `${targetMachineId}-${targetDayIndex}`;
-        if (!newAssignments[targetKeyToAdd]) {
-          newAssignments[targetKeyToAdd] = [];
-        }
-        newAssignments[targetKeyToAdd].push({ personnelId: personId, shiftIndex: targetShiftIndex });
+        // If all validation passes, trigger the assignment change
+        onAssignmentChange('assign', {
+          personnelId: personId,
+          machineId: targetMachineId,
+          dayIndex: targetDayIndex,
+          shiftIndex: targetShiftIndex
+        });
     }
     else {
+        // Dragging from pool to pool, or an invalid move. Do nothing.
         return;
     }
-    
-    if (JSON.stringify(schedule.assignments) === JSON.stringify(newAssignments)) {
-        return;
-    }
-    
-    onScheduleChange({ ...schedule, assignments: newAssignments });
 
-  }, [schedule, onScheduleChange, personnelMap, machines, requirementsMap, personnelWithShiftCounts, toast, days]);
+  }, [schedule, onAssignmentChange, personnelMap, machines, requirementsMap, personnelWithShiftCounts, toast, days]);
 
   const handleRequirementChange = useCallback((requirement: Requirement, newHeadcount: number, shiftIndex: 1 | 2) => {
     if (isNaN(newHeadcount) || newHeadcount < 0) return;
@@ -204,8 +205,7 @@ export default function Scheduler({ machines, personnel, schedule, onScheduleCha
 
 
   const handleClearSchedule = () => {
-    onScheduleChange({ ...schedule, assignments: {} });
-    toast({ title: 'Schedule Cleared', description: 'All assignments have been removed.' });
+    onClearSchedule();
   };
 
   const handlePublishSchedule = () => {
