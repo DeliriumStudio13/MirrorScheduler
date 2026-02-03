@@ -1,24 +1,60 @@
 
 import type { Personnel, Machine, Requirement, Schedule, AutoAssignProfile, Crew, Restriction } from './types';
 
+// Define a type for the sorting context to make it cleaner
+type SortContext = {
+    machine: Machine;
+    shiftIndex: 1 | 2;
+    dayIndex: number;
+    assignments: Schedule['assignments'];
+    personnelShiftsUsed: Record<string, number>;
+    crewMap: Record<string, Crew>;
+    uncoveredSkills?: Set<string>;
+};
+
+function getCrewScore(person: Personnel, context: SortContext): number {
+    const crew = context.crewMap[person.id];
+    if (!crew) {
+        return 0; // Not in a crew
+    }
+
+    let score = 10; // Base score for being in a crew
+
+    // Add score if their crew is already on this shift (strongest preference)
+    const assignmentKey = `${context.machine.id}-${context.dayIndex}`;
+    const assignmentsInSlot = context.assignments[assignmentKey]?.filter(as => as.shiftIndex === context.shiftIndex) || [];
+    const isCrewPresent = assignmentsInSlot.some(as => crew.personnelIds.includes(as.personnelId));
+    if (isCrewPresent) {
+        score += 30;
+    }
+
+    // Add score if their crew prefers this machine
+    if (crew.preferredMachineId === context.machine.id) {
+        score += 20;
+    }
+    
+    return score;
+}
+
+
 function sortCandidates(
     candidates: Personnel[],
     prioritizedRestrictions: Restriction[],
-    context: {
-        machine: Machine;
-        shiftIndex: 1 | 2;
-        dayIndex: number;
-        assignments: Schedule['assignments'];
-        personnelShiftsUsed: Record<string, number>;
-        crewMap: Record<string, Crew>;
-        uncoveredSkills?: Set<string>;
-    }
+    context: SortContext
 ): Personnel[] {
     return candidates.sort((a, b) => {
         for (const restriction of prioritizedRestrictions) {
             let sortValue = 0;
 
             switch (restriction) {
+                case 'prefer-crews':
+                    const scoreA = getCrewScore(a, context);
+                    const scoreB = getCrewScore(b, context);
+                    if (scoreA !== scoreB) {
+                        sortValue = scoreB - scoreA; // Higher score comes first
+                    }
+                    break;
+
                 case 'maximize-skill-coverage':
                     if (context.uncoveredSkills) {
                         const aCovers = (a.skills || []).filter(s => context.uncoveredSkills!.has(s)).length;
@@ -32,33 +68,6 @@ function sortCandidates(
                     const balanceB = ((b.shiftCounts?.second || 0) + 1) / ((b.shiftCounts?.first || 0) + 1);
                     if (context.shiftIndex === 1 && balanceA !== balanceB) sortValue = balanceB - balanceA; // Prioritize those who worked more 2nd shifts
                     if (context.shiftIndex === 2 && balanceA !== balanceB) sortValue = balanceA - balanceB; // Prioritize those who worked more 1st shifts
-                    break;
-
-                case 'prefer-crews':
-                    const crewA = context.crewMap[a.id];
-                    const crewB = context.crewMap[b.id];
-
-                    // Big preference: if one is in a crew and the other isn't, the crew member wins.
-                    if (crewA && !crewB) { sortValue = -1; break; }
-                    if (!crewA && crewB) { sortValue = 1; break; }
-                    if (!crewA && !crewB) { sortValue = 0; break; }
-
-                    // From here, both candidates are in a crew.
-
-                    // Next, prefer crew whose preferred machine matches the current machine.
-                    const aPrefersMachine = crewA.preferredMachineId === context.machine.id;
-                    const bPrefersMachine = crewB.preferredMachineId === context.machine.id;
-                    if (aPrefersMachine && !bPrefersMachine) { sortValue = -1; break; }
-                    if (!aPrefersMachine && bPrefersMachine) { sortValue = 1; break; }
-
-                    // Finally, prefer filling a slot with members of a crew already present.
-                    const assignmentKey = `${context.machine.id}-${context.dayIndex}`;
-                    const assignmentsInSlot = context.assignments[assignmentKey]?.filter(as => as.shiftIndex === context.shiftIndex) || [];
-                    const isCrewAPresent = assignmentsInSlot.some(as => crewA.personnelIds.includes(as.personnelId));
-                    const isCrewBPresent = assignmentsInSlot.some(as => crewB.personnelIds.includes(as.personnelId));
-                    if (isCrewAPresent && !isCrewBPresent) { sortValue = -1; break; }
-                    if (!isCrewAPresent && isCrewBPresent) { sortValue = 1; break; }
-                    
                     break;
                 
                 case 'distribute-shifts-evenly':
@@ -146,7 +155,7 @@ export function runAutoAssigner(
                         return true;
                     });
                     
-                    const sortContext = {
+                    const sortContext: SortContext = {
                         machine,
                         shiftIndex,
                         dayIndex,
