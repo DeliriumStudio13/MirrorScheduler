@@ -37,17 +37,28 @@ function sortCandidates(
                 case 'prefer-crews':
                     const crewA = context.crewMap[a.id];
                     const crewB = context.crewMap[b.id];
-                    // Prefer crew whose preferred machine matches
-                    if (crewA?.preferredMachineId === context.machine.id && crewB?.preferredMachineId !== context.machine.id) { sortValue = -1; break; }
-                    if (crewA?.preferredMachineId !== context.machine.id && crewB?.preferredMachineId === context.machine.id) { sortValue = 1; break; }
 
-                    // Prefer crew where a member is already in this slot
+                    // Big preference: if one is in a crew and the other isn't, the crew member wins.
+                    if (crewA && !crewB) { sortValue = -1; break; }
+                    if (!crewA && crewB) { sortValue = 1; break; }
+                    if (!crewA && !crewB) { sortValue = 0; break; }
+
+                    // From here, both candidates are in a crew.
+
+                    // Next, prefer crew whose preferred machine matches the current machine.
+                    const aPrefersMachine = crewA.preferredMachineId === context.machine.id;
+                    const bPrefersMachine = crewB.preferredMachineId === context.machine.id;
+                    if (aPrefersMachine && !bPrefersMachine) { sortValue = -1; break; }
+                    if (!aPrefersMachine && bPrefersMachine) { sortValue = 1; break; }
+
+                    // Finally, prefer filling a slot with members of a crew already present.
                     const assignmentKey = `${context.machine.id}-${context.dayIndex}`;
                     const assignmentsInSlot = context.assignments[assignmentKey]?.filter(as => as.shiftIndex === context.shiftIndex) || [];
-                    const isCrewAPresent = assignmentsInSlot.some(as => crewA?.personnelIds.includes(as.personnelId));
-                    const isCrewBPresent = assignmentsInSlot.some(as => crewB?.personnelIds.includes(as.personnelId));
+                    const isCrewAPresent = assignmentsInSlot.some(as => crewA.personnelIds.includes(as.personnelId));
+                    const isCrewBPresent = assignmentsInSlot.some(as => crewB.personnelIds.includes(as.personnelId));
                     if (isCrewAPresent && !isCrewBPresent) { sortValue = -1; break; }
                     if (!isCrewAPresent && isCrewBPresent) { sortValue = 1; break; }
+                    
                     break;
                 
                 case 'distribute-shifts-evenly':
