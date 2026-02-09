@@ -53,11 +53,12 @@ service cloud.firestore {
     }
 
     /**
-     * On update, ensures the document's internal `id` field cannot be changed.
-     * This makes the core relationship between the path and document immutable.
+     * On update, ensures that if an 'id' field is present in the incoming data,
+     * it must match the existing document's 'id'. This prevents the 'id' from
+     * being changed while still allowing partial updates that don't include the 'id'.
      */
     function isImmutableId() {
-      return request.resource.data.id == resource.data.id;
+      return !('id' in request.resource.data) || request.resource.data.id == resource.data.id;
     }
 
 
