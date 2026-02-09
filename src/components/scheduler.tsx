@@ -131,19 +131,28 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
     // ASSIGN: Dragging from the personnel pool to a schedule slot
     else if (!isMovingFromSchedule && targetMachineId !== null && targetDayIndex !== null && targetShiftIndex !== null) {
         // --- Start Validation ---
-        // A person cannot be assigned to the same shift on the same day if they are already on another machine.
-        let isAlreadyAssignedToThisShift = false;
+        let isAlreadyAssignedToThisShiftOnAnotherMachine = false;
         for (const key in schedule.assignments) {
-            if (key.endsWith(`-${targetDayIndex}`)) {
+            if (key.endsWith(`-${targetDayIndex}`)) { // Check all machines for the target day
                 if (schedule.assignments[key]?.some(a => a.personnelId === personId && a.shiftIndex === targetShiftIndex)) {
-                    isAlreadyAssignedToThisShift = true;
+                    isAlreadyAssignedToThisShiftOnAnotherMachine = true;
                     break;
                 }
             }
         }
-        if (isAlreadyAssignedToThisShift) {
+        if (isAlreadyAssignedToThisShiftOnAnotherMachine) {
             toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} is already assigned to shift ${targetShiftIndex} on ${days[targetDayIndex]}.` });
             return;
+        }
+
+        // A person CAN be assigned to the same machine for a different shift on the same day.
+        const isAlreadyAssignedToThisMachineThisDay = schedule.assignments[`${targetMachineId}-${targetDayIndex}`]?.some(a => a.personnelId === personId);
+        if (isAlreadyAssignedToThisMachineThisDay) {
+            const isAssignedToThisShift = schedule.assignments[`${targetMachineId}-${targetDayIndex}`]?.some(a => a.personnelId === personId && a.shiftIndex === targetShiftIndex);
+            if (isAssignedToThisShift) {
+                 toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} is already assigned to this exact shift.` });
+                 return;
+            }
         }
         
         const machine = machines.find(m => m.id === targetMachineId);
@@ -222,7 +231,9 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
         const scheduleRef = doc(firestore, 'schedules', schedule.id);
         const year = schedule.id.split('-')[1]; // Schedule ID is "week-YYYY-WW"
         
-        // 1. READ PHASE
+        // --- 1. READ PHASE ---
+  
+        // Read the schedule as it currently exists in the database.
         const persistedScheduleDoc = await transaction.get(scheduleRef);
         const persistedSchedule = persistedScheduleDoc.data() as Schedule | undefined;
   
@@ -230,42 +241,46 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
         const oldWeeklyCounts: Record<string, { first: number; second: number }> = {};
         if (persistedSchedule?.assignments) {
           Object.values(persistedSchedule.assignments).flat().forEach(assignment => {
-            if (!oldWeeklyCounts[assignment.personnelId]) {
-              oldWeeklyCounts[assignment.personnelId] = { first: 0, second: 0 };
-            }
-            if (assignment.shiftIndex === 1) oldWeeklyCounts[assignment.personnelId].first++;
-            else oldWeeklyCounts[assignment.personnelId].second++;
+            const personId = assignment.personnelId;
+            if (!oldWeeklyCounts[personId]) oldWeeklyCounts[personId] = { first: 0, second: 0 };
+            if (assignment.shiftIndex === 1) oldWeeklyCounts[personId].first++;
+            else oldWeeklyCounts[personId].second++;
           });
         }
         
-        // Calculate shift counts from the NEW schedule state.
+        // Calculate shift counts from the NEW schedule state from the UI.
         const newWeeklyCounts: Record<string, { first: number; second: number }> = {};
         if (schedule.assignments) {
           Object.values(schedule.assignments).flat().forEach(assignment => {
-            if (!newWeeklyCounts[assignment.personnelId]) {
-              newWeeklyCounts[assignment.personnelId] = { first: 0, second: 0 };
-            }
-            if (assignment.shiftIndex === 1) newWeeklyCounts[assignment.personnelId].first++;
-            else newWeeklyCounts[assignment.personnelId].second++;
+            const personId = assignment.personnelId;
+            if (!newWeeklyCounts[personId]) newWeeklyCounts[personId] = { first: 0, second: 0 };
+            if (assignment.shiftIndex === 1) newWeeklyCounts[personId].first++;
+            else newWeeklyCounts[personId].second++;
           });
         }
 
+        // Get a unique list of all personnel IDs who have changes.
         const allInvolvedIds = Array.from(new Set([...Object.keys(oldWeeklyCounts), ...Object.keys(newWeeklyCounts)]));
 
         if (allInvolvedIds.length === 0) {
+            // If no assignments in old or new schedule, just set the schedule as published and we are done.
             transaction.set(scheduleRef, { ...schedule, isPublished: true }, { merge: true });
             return;
         }
 
+        // Read all personnel documents involved in this transaction.
         const personnelRefs = allInvolvedIds.map(id => doc(firestore, 'personnel', id));
         const personnelDocs = await Promise.all(personnelRefs.map(ref => transaction.get(ref)));
         
-        // 2. WRITE PHASE
+        // --- 2. WRITE PHASE ---
+
         personnelDocs.forEach((personDoc) => {
             if (!personDoc.exists()) return;
+
             const personData = personDoc.data() as Personnel;
             const personId = personData.id;
             
+            // Get current yearly counts, or initialize if they don't exist.
             const currentYearCounts = personData.shiftCounts?.[year] || { first: 0, second: 0 };
             
             const oldFirst = oldWeeklyCounts[personId]?.first || 0;
@@ -274,21 +289,20 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
             const newFirst = newWeeklyCounts[personId]?.first || 0;
             const newSecond = newWeeklyCounts[personId]?.second || 0;
 
+            // The idempotent calculation: current total - old contribution + new contribution
             const finalFirst = (currentYearCounts.first - oldFirst) + newFirst;
             const finalSecond = (currentYearCounts.second - oldSecond) + newSecond;
   
+            // Update the personnel document.
             transaction.update(personDoc.ref, {
-              [`shiftCounts.${year}.first`]: finalFirst < 0 ? 0 : finalFirst,
-              [`shiftCounts.${year}.second`]: finalSecond < 0 ? 0 : finalSecond,
+              [`shiftCounts.${year}.first`]: Math.max(0, finalFirst),
+              [`shiftCounts.${year}.second`]: Math.max(0, finalSecond),
             });
         });
   
-        // Finally, update the schedule itself with the new assignments and published status
-        if (persistedScheduleDoc.exists()) {
-          transaction.update(scheduleRef, { assignments: schedule.assignments, isPublished: true });
-        } else {
-          transaction.set(scheduleRef, { ...schedule, isPublished: true });
-        }
+        // Finally, update the schedule document itself. Using set with merge is robust.
+        // It will create the document if it doesn't exist, or update it if it does.
+        transaction.set(scheduleRef, { assignments: schedule.assignments, isPublished: true }, { merge: true });
       });
   
       toast({ title: 'Schedule Published', description: 'Personnel history has been updated correctly.' });
