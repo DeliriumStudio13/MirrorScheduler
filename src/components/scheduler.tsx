@@ -1,4 +1,3 @@
-
 'use client';
 
 import { useState, useMemo, useCallback, DragEvent } from 'react';
@@ -207,63 +206,42 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
   const handleClearSchedule = () => {
     onClearSchedule();
   };
-
+  
   const handlePublishSchedule = async () => {
     if (!firestore || !schedule) {
       toast({ variant: 'destructive', title: 'Error', description: 'Data not loaded.' });
       return;
     }
-  
-    if (schedule.isPublished) {
-      toast({ title: 'Already Published', description: 'This week has already been published.' });
-      return;
-    }
-  
+    
     setIsPublishing(true);
-  
-    const weeklyShiftCounts: Record<string, { first: number; second: number }> = {};
-  
-    if (schedule.assignments) {
-      Object.values(schedule.assignments).flat().forEach(assignment => {
-        const personId = assignment.personnelId;
-        if (!weeklyShiftCounts[personId]) {
-          weeklyShiftCounts[personId] = { first: 0, second: 0 };
-        }
-        if (assignment.shiftIndex === 1) {
-          weeklyShiftCounts[personId].first++;
-        } else {
-          weeklyShiftCounts[personId].second++;
-        }
-      });
-    }
-  
-    if (Object.keys(weeklyShiftCounts).length === 0) {
-      toast({ title: 'Publishing Skipped', description: 'No assignments to publish this week.' });
-      const scheduleRef = doc(firestore, 'schedules', schedule.id);
-      // Still mark as published to prevent re-trying an empty week.
-      updateDoc(scheduleRef, { isPublished: true, publishedAt: Date.now() }).catch(e => console.error(e));
-      setIsPublishing(false);
-      return;
-    }
-  
+    
     try {
       await runTransaction(firestore, async (transaction) => {
         const scheduleRef = doc(firestore, 'schedules', schedule.id);
+        
+        const weeklyShiftCounts: Record<string, { first: number; second: number }> = {};
   
-        // First, ensure the schedule isn't already published by someone else.
-        const scheduleDoc = await transaction.get(scheduleRef);
-        if (scheduleDoc.exists() && scheduleDoc.data().isPublished) {
-          throw new Error("Schedule was just published by another user. Please refresh.");
+        if (schedule.assignments) {
+          Object.values(schedule.assignments).flat().forEach(assignment => {
+            const personId = assignment.personnelId;
+            if (!weeklyShiftCounts[personId]) {
+              weeklyShiftCounts[personId] = { first: 0, second: 0 };
+            }
+            if (assignment.shiftIndex === 1) {
+              weeklyShiftCounts[personId].first++;
+            } else {
+              weeklyShiftCounts[personId].second++;
+            }
+          });
         }
   
-        // For each person who worked, read their current doc, calculate, and then update.
         for (const personId of Object.keys(weeklyShiftCounts)) {
           const personRef = doc(firestore, 'personnel', personId);
           const personDoc = await transaction.get(personRef);
   
           if (!personDoc.exists()) {
             console.warn(`Personnel with ID ${personId} not found during publish. Skipping.`);
-            continue; // Skip this person if they were deleted.
+            continue;
           }
   
           const oldData = personDoc.data();
@@ -274,13 +252,11 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
             first: (oldCounts.first || 0) + (weekCounts.first || 0),
             second: (oldCounts.second || 0) + (weekCounts.second || 0),
           };
-  
+          
           transaction.update(personRef, { shiftCounts: newCounts });
         }
   
-        // Finally, mark the schedule as published.
-        // Use set with merge in case the document doesn't exist yet.
-        transaction.set(scheduleRef, { id: schedule.id, isPublished: true, publishedAt: Date.now() }, { merge: true });
+        transaction.set(scheduleRef, { id: schedule.id, isPublished: true }, { merge: true });
       });
   
       toast({ title: 'Schedule Published', description: 'Personnel history has been updated.' });
@@ -292,16 +268,16 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
         title: "Publish Failed",
         description: error.message || "An error occurred while updating history.",
       });
-       const permissionError = new FirestorePermissionError({
-            path: 'transaction-publish',
-            operation: 'write',
-        });
-       errorEmitter.emit('permission-error', permissionError);
+      const permissionError = new FirestorePermissionError({
+        path: 'transaction-publish',
+        operation: 'write',
+      });
+      errorEmitter.emit('permission-error', permissionError);
     } finally {
       setIsPublishing(false);
     }
   };
-  
+
   const handleWeekSelect = (week: number) => {
     const year = selectedDate.getFullYear();
     const simple = new Date(year, 0, 1 + (week - 1) * 7);
