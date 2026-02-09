@@ -10,7 +10,7 @@ import AppHeader from '@/components/header';
 import PersonnelPool from './personnel-pool';
 import WeeklyGrid from './weekly-grid';
 import { useFirestore, errorEmitter, FirestorePermissionError } from '@/firebase';
-import { doc, setDoc, getDoc, writeBatch, increment, updateDoc } from 'firebase/firestore';
+import { doc, runTransaction, updateDoc, DocumentReference } from 'firebase/firestore';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -104,13 +104,10 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
 
     const source: { machineId: string | null; dayIndex: number | null; shiftIndex: 1 | 2 | null } = JSON.parse(sourceStr);
     
-    // Prevent dragging from one schedule slot directly to another to simplify logic.
-    // User must drag back to pool first.
-    if (source.machineId !== null && targetMachineId !== null) {
-      toast({ variant: 'destructive', title: 'Invalid Move', description: 'Please drag the person to the personnel pool first before re-assigning.' });
-      return;
+    if (source.machineId === targetMachineId && source.dayIndex === targetDayIndex && source.shiftIndex === targetShiftIndex) {
+        return; // Dropped in the same spot
     }
-    
+
     const person = personnelMap[personId];
     if (!person) {
         console.error("Person not found");
@@ -119,34 +116,34 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
 
     const isMovingFromSchedule = source.machineId !== null;
 
-    // UNASSIGN: Dragging from a schedule slot to the personnel pool
-    if (isMovingFromSchedule && targetMachineId === null) {
+    // UNASSIGN: Dragging from a schedule slot
+    if (isMovingFromSchedule) {
       onAssignmentChange('unassign', {
         personnelId: personId,
         machineId: source.machineId!,
         dayIndex: source.dayIndex!,
         shiftIndex: source.shiftIndex!
       });
-    } 
-    // ASSIGN: Dragging from the personnel pool to a schedule slot
-    else if (!isMovingFromSchedule && targetMachineId !== null && targetDayIndex !== null && targetShiftIndex !== null) {
+    }
+    
+    // ASSIGN: Dragging to a schedule slot
+    if (targetMachineId !== null && targetDayIndex !== null && targetShiftIndex !== null) {
         // --- Start Validation ---
         
-        // A person can be assigned to the same machine for a different shift on the same day,
-        // but not to different machines on the same shift.
-        const isAlreadyAssignedToThisShiftOnAnotherMachine = machines.some(m => {
-          if (m.id === targetMachineId) return false; // Don't check against the target machine itself
-          const key = `${m.id}-${targetDayIndex}`;
-          return schedule.assignments[key]?.some(a => a.personnelId === personId && a.shiftIndex === targetShiftIndex);
+        // Check if person is already assigned to a different machine in the same shift on the same day.
+        const isAlreadyAssignedElsewhere = machines.some(m => {
+            if (m.id === targetMachineId) return false;
+            const key = `${m.id}-${targetDayIndex}`;
+            return schedule.assignments[key]?.some(a => a.personnelId === personId && a.shiftIndex === targetShiftIndex);
         });
 
-        if (isAlreadyAssignedToThisShiftOnAnotherMachine) {
-            toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} is already assigned to shift ${targetShiftIndex} on ${days[targetDayIndex]} on another machine.` });
+        if (isAlreadyAssignedElsewhere) {
+            toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} is already assigned elsewhere during this shift.` });
             return;
         }
 
         const isAlreadyAssignedToThisExactShift = schedule.assignments[`${targetMachineId}-${targetDayIndex}`]?.some(a => a.personnelId === personId && a.shiftIndex === targetShiftIndex);
-        if (isAlreadyAssignedToThisExactShift) {
+        if (isAlreadyAssignedToThisExactShift && !isMovingFromSchedule) {
              toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} is already assigned to this exact shift.` });
              return;
         }
@@ -162,7 +159,7 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
         }
 
         const usedShifts = personnelWithShiftCounts.find(p => p.id === personId)?.usedShifts || 0;
-        if (usedShifts >= person.shifts) {
+        if (!isMovingFromSchedule && usedShifts >= person.shifts) {
             toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} has no available shifts left.` });
             return;
         }
@@ -174,7 +171,7 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
         const requiredCount = targetShiftIndex === 1 ? requirement.requiredHeadcounts.shift1 : requirement.requiredHeadcounts.shift2;
         const currentCountInShift = assignmentsInSlot.filter(a => a.shiftIndex === targetShiftIndex).length;
         
-        if (currentCountInShift >= requiredCount) {
+        if (currentCountInShift >= requiredCount && !isMovingFromSchedule) {
             toast({ variant: 'destructive', title: 'Assignment Error', description: `${machine.name} is already at full capacity for this shift.` });
             return;
         }
@@ -188,12 +185,8 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
           shiftIndex: targetShiftIndex
         });
     }
-    else {
-        // Dragging from pool to pool, or an invalid move. Do nothing.
-        return;
-    }
 
-  }, [schedule, onAssignmentChange, personnelMap, machines, requirementsMap, personnelWithShiftCounts, toast, days]);
+  }, [schedule, onAssignmentChange, personnelMap, machines, requirementsMap, personnelWithShiftCounts, toast]);
 
   const handleRequirementChange = useCallback((requirement: Requirement, newHeadcount: number, shiftIndex: 1 | 2) => {
     if (isNaN(newHeadcount) || newHeadcount < 0) return;
@@ -223,77 +216,98 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
     setIsPublishing(true);
   
     try {
-      const scheduleRef = doc(firestore, 'schedules', schedule.id);
-      const year = schedule.id.split('-')[1];
-      const batch = writeBatch(firestore);
+      await runTransaction(firestore, async (transaction) => {
+        const scheduleRef = doc(firestore, 'schedules', schedule.id);
+        const year = schedule.id.split('-')[1];
 
-      // 1. Get the previously saved schedule to calculate the "old" counts for idempotency
-      const persistedScheduleDoc = await getDoc(scheduleRef);
-      const persistedSchedule = persistedScheduleDoc.data() as Schedule | undefined;
-      
-      const oldWeeklyCounts: Record<string, { first: number; second: number }> = {};
-      if (persistedSchedule?.isPublished && persistedSchedule.assignments) {
-        for (const assignmentKey in persistedSchedule.assignments) {
-            const assignmentsInSlot = persistedSchedule.assignments[assignmentKey];
-            if (Array.isArray(assignmentsInSlot)) {
-                for (const assignment of assignmentsInSlot) {
-                    const personId = assignment.personnelId;
-                    if (!oldWeeklyCounts[personId]) oldWeeklyCounts[personId] = { first: 0, second: 0 };
-                    if (assignment.shiftIndex === 1) oldWeeklyCounts[personId].first++;
-                    else oldWeeklyCounts[personId].second++;
-                }
-            }
-        }
-      }
-      
-      // 2. Calculate the "new" counts from the current UI state
-      const newWeeklyCounts: Record<string, { first: number; second: number }> = {};
-      if (schedule.assignments) {
-        for (const assignmentKey in schedule.assignments) {
-            const assignmentsInSlot = schedule.assignments[assignmentKey];
-            if (Array.isArray(assignmentsInSlot)) {
-                for (const assignment of assignmentsInSlot) {
-                    const personId = assignment.personnelId;
-                    if (!newWeeklyCounts[personId]) newWeeklyCounts[personId] = { first: 0, second: 0 };
-                    if (assignment.shiftIndex === 1) newWeeklyCounts[personId].first++;
-                    else newWeeklyCounts[personId].second++;
-                }
-            }
-        }
-      }
+        // --- 1. READ PHASE ---
 
-      // 3. Determine all personnel involved to calculate deltas
-      const allInvolvedIds = Array.from(new Set([...Object.keys(oldWeeklyCounts), ...Object.keys(newWeeklyCounts)]));
-
-      // 4. For each person, calculate the change (delta) and stage an atomic increment
-      allInvolvedIds.forEach(personId => {
-        const personRef = doc(firestore, 'personnel', personId);
+        // Read the previously persisted state of THIS week's schedule
+        const persistedScheduleDoc = await transaction.get(scheduleRef);
+        const oldScheduleData = persistedScheduleDoc.data() as Schedule | undefined;
         
-        const oldFirst = oldWeeklyCounts[personId]?.first || 0;
-        const newFirst = newWeeklyCounts[personId]?.first || 0;
-        const deltaFirst = newFirst - oldFirst;
+        // Determine all unique personnel IDs involved in both the old and new schedule for THIS week
+        const oldAssignments = oldScheduleData?.assignments || {};
+        const newAssignments = schedule.assignments || {};
 
-        const oldSecond = oldWeeklyCounts[personId]?.second || 0;
-        const newSecond = newWeeklyCounts[personId]?.second || 0;
-        const deltaSecond = newSecond - oldSecond;
+        const oldPersonnelIds = Object.values(oldAssignments).flat().map(a => a.personnelId);
+        const newPersonnelIds = Object.values(newAssignments).flat().map(a => a.personnelId);
+        const allInvolvedIds = Array.from(new Set([...oldPersonnelIds, ...newPersonnelIds]));
 
-        // Stage the update. Firestore's increment is atomic and correctly handles
-        // cases where the field may not exist yet by initializing it.
-        if (deltaFirst !== 0) {
-            batch.update(personRef, { [`shiftCounts.${year}.first`]: increment(deltaFirst) });
+        if (allInvolvedIds.length === 0) {
+            // No one to update, just save the schedule state and exit
+            transaction.set(scheduleRef, { ...schedule, isPublished: true }, { merge: true });
+            return;
         }
-        if (deltaSecond !== 0) {
-            batch.update(personRef, { [`shiftCounts.${year}.second`]: increment(deltaSecond) });
-        }
+
+        // Read all involved personnel documents to get their current yearly totals
+        const personnelRefs = allInvolvedIds.map(id => doc(firestore, 'personnel', id));
+        const personnelDocs = await Promise.all(personnelRefs.map(ref => transaction.get(ref)));
+
+        // --- 2. CALCULATION & WRITE PREPARATION PHASE (NO DB I/O) ---
+        const personnelUpdates: { ref: DocumentReference, data: any }[] = [];
+
+        // For each person involved, calculate their new total shift counts
+        personnelDocs.forEach((personDoc) => {
+            if (!personDoc.exists()) return;
+            const personData = personDoc.data() as Personnel;
+            const personId = personDoc.id;
+
+            // Get their total historical counts from the document
+            const currentShiftCounts = personData.shiftCounts || {};
+            const currentYearCounts = currentShiftCounts[year] || { first: 0, second: 0 };
+            
+            // Calculate how many shifts they had in the PREVIOUSLY SAVED version of this week
+            let oldFirst = 0;
+            let oldSecond = 0;
+            Object.values(oldAssignments).flat().forEach(a => {
+                if (a.personnelId === personId) {
+                    if (a.shiftIndex === 1) oldFirst++;
+                    else oldSecond++;
+                }
+            });
+
+            // Calculate how many shifts they have in the NEW version of this week
+            let newFirst = 0;
+            let newSecond = 0;
+            Object.values(newAssignments).flat().forEach(a => {
+                if (a.personnelId === personId) {
+                    if (a.shiftIndex === 1) newFirst++;
+                    else newSecond++;
+                }
+            });
+
+            // Calculate the final yearly totals using the idempotent formula
+            const finalFirst = currentYearCounts.first - oldFirst + newFirst;
+            const finalSecond = currentYearCounts.second - oldSecond + newSecond;
+
+            // Prepare the update payload for this person
+            const newPersonShiftCounts = {
+                ...currentShiftCounts,
+                [year]: {
+                    first: finalFirst,
+                    second: finalSecond,
+                }
+            };
+            
+            personnelUpdates.push({
+                ref: personDoc.ref,
+                data: { shiftCounts: newPersonShiftCounts }
+            });
+        });
+
+        // --- 3. WRITE PHASE ---
+        
+        // Stage all personnel updates
+        personnelUpdates.forEach(update => {
+            transaction.update(update.ref, update.data);
+        });
+
+        // Stage the update for the schedule document itself, marking it as published
+        transaction.set(scheduleRef, { ...schedule, isPublished: true }, { merge: true });
       });
 
-      // 5. Stage the update to the schedule document itself
-      batch.set(scheduleRef, { ...schedule, isPublished: true }, { merge: true });
-      
-      // 6. Commit all staged writes at once
-      await batch.commit();
-
-      toast({ title: 'Schedule Published', description: 'Personnel history has been updated correctly.' });
+      toast({ title: 'Schedule Published', description: 'Personnel history has been updated.' });
   
     } catch (error: any) {
       console.error("Publishing failed:", error);
