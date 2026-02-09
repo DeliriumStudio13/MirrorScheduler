@@ -131,28 +131,24 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
     // ASSIGN: Dragging from the personnel pool to a schedule slot
     else if (!isMovingFromSchedule && targetMachineId !== null && targetDayIndex !== null && targetShiftIndex !== null) {
         // --- Start Validation ---
-        let isAlreadyAssignedToThisShiftOnAnotherMachine = false;
-        for (const key in schedule.assignments) {
-            if (key.endsWith(`-${targetDayIndex}`)) { // Check all machines for the target day
-                if (schedule.assignments[key]?.some(a => a.personnelId === personId && a.shiftIndex === targetShiftIndex)) {
-                    isAlreadyAssignedToThisShiftOnAnotherMachine = true;
-                    break;
-                }
-            }
-        }
+        
+        // A person can be assigned to the same machine for a different shift on the same day,
+        // but not to different machines on the same shift.
+        const isAlreadyAssignedToThisShiftOnAnotherMachine = machines.some(m => {
+          if (m.id === targetMachineId) return false; // Don't check against the target machine itself
+          const key = `${m.id}-${targetDayIndex}`;
+          return schedule.assignments[key]?.some(a => a.personnelId === personId && a.shiftIndex === targetShiftIndex);
+        });
+
         if (isAlreadyAssignedToThisShiftOnAnotherMachine) {
-            toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} is already assigned to shift ${targetShiftIndex} on ${days[targetDayIndex]}.` });
+            toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} is already assigned to shift ${targetShiftIndex} on ${days[targetDayIndex]} on another machine.` });
             return;
         }
 
-        // A person CAN be assigned to the same machine for a different shift on the same day.
-        const isAlreadyAssignedToThisMachineThisDay = schedule.assignments[`${targetMachineId}-${targetDayIndex}`]?.some(a => a.personnelId === personId);
-        if (isAlreadyAssignedToThisMachineThisDay) {
-            const isAssignedToThisShift = schedule.assignments[`${targetMachineId}-${targetDayIndex}`]?.some(a => a.personnelId === personId && a.shiftIndex === targetShiftIndex);
-            if (isAssignedToThisShift) {
-                 toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} is already assigned to this exact shift.` });
-                 return;
-            }
+        const isAlreadyAssignedToThisExactShift = schedule.assignments[`${targetMachineId}-${targetDayIndex}`]?.some(a => a.personnelId === personId && a.shiftIndex === targetShiftIndex);
+        if (isAlreadyAssignedToThisExactShift) {
+             toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} is already assigned to this exact shift.` });
+             return;
         }
         
         const machine = machines.find(m => m.id === targetMachineId);
@@ -300,9 +296,8 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
             });
         });
   
-        // Finally, update the schedule document itself. Using set with merge is robust.
-        // It will create the document if it doesn't exist, or update it if it does.
-        transaction.set(scheduleRef, { assignments: schedule.assignments, isPublished: true }, { merge: true });
+        // Finally, update the schedule document itself.
+        transaction.set(scheduleRef, { ...schedule, isPublished: true }, { merge: true });
       });
   
       toast({ title: 'Schedule Published', description: 'Personnel history has been updated correctly.' });
@@ -334,7 +329,7 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
     } else {
         weekStart.setDate(simple.getDate() + 8 - simple.getDay());
     }
-    setSelectedDate(weekStart);
+    setSelectedDate(new Date(weekStart));
   };
   
   const yearWeeks = Array.from({ length: 53 }, (_, i) => i + 1);
