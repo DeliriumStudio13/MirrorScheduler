@@ -131,17 +131,18 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
     // ASSIGN: Dragging from the personnel pool to a schedule slot
     else if (!isMovingFromSchedule && targetMachineId !== null && targetDayIndex !== null && targetShiftIndex !== null) {
         // --- Start Validation ---
-        let isAlreadyAssignedOnDay = false;
+        // A person cannot be assigned to two different machines for the same shift on the same day.
+        let isAlreadyAssignedToThisShift = false;
         for (const key in schedule.assignments) {
             if (key.endsWith(`-${targetDayIndex}`)) {
-                if (schedule.assignments[key]?.some(a => a.personnelId === personId)) {
-                    isAlreadyAssignedOnDay = true;
+                if (schedule.assignments[key]?.some(a => a.personnelId === personId && a.shiftIndex === targetShiftIndex)) {
+                    isAlreadyAssignedToThisShift = true;
                     break;
                 }
             }
         }
-        if (isAlreadyAssignedOnDay) {
-            toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} is already assigned a shift on ${days[targetDayIndex]}.` });
+        if (isAlreadyAssignedToThisShift) {
+            toast({ variant: 'destructive', title: 'Assignment Error', description: `${person.name} is already assigned to shift ${targetShiftIndex} on ${days[targetDayIndex]}.` });
             return;
         }
         
@@ -251,7 +252,6 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
 
         const allInvolvedIds = Array.from(new Set([...Object.keys(oldWeeklyCounts), ...Object.keys(newWeeklyCounts)]));
 
-        // If no one is assigned in old or new, just save the schedule state.
         if (allInvolvedIds.length === 0) {
             transaction.set(scheduleRef, { ...schedule, isPublished: true }, { merge: true });
             return;
@@ -269,8 +269,6 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
   
           if (personData) {
             const currentYearCounts = personData.shiftCounts?.[year] || { first: 0, second: 0 };
-            const currentFirst = currentYearCounts.first;
-            const currentSecond = currentYearCounts.second;
             
             const oldFirst = oldWeeklyCounts[personId]?.first || 0;
             const oldSecond = oldWeeklyCounts[personId]?.second || 0;
@@ -279,8 +277,8 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
             const newSecond = newWeeklyCounts[personId]?.second || 0;
             
             // IDEMPOTENT UPDATE: New Total = Current Total - Old Contribution + New Contribution
-            const finalFirst = (currentFirst - oldFirst) + newFirst;
-            const finalSecond = (currentSecond - oldSecond) + newSecond;
+            const finalFirst = (currentYearCounts.first - oldFirst) + newFirst;
+            const finalSecond = (currentYearCounts.second - oldSecond) + newSecond;
   
             // Use dot notation to update nested fields in the map
             transaction.update(personRef, {
@@ -304,7 +302,7 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
         description: error.message || "An error occurred while updating history.",
       });
       const permissionError = new FirestorePermissionError({
-        path: `schedules/${schedule.id}`,
+        path: `transaction-publish`,
         operation: 'write',
       });
       errorEmitter.emit('permission-error', permissionError);
