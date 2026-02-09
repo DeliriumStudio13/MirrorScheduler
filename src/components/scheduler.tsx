@@ -246,30 +246,30 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
   
     try {
       await runTransaction(firestore, async (transaction) => {
-        const personnelToUpdate: { ref: any; data: Personnel }[] = [];
-        // Read all personnel docs within the transaction first
-        for (const personId in weeklyShiftCounts) {
+        const personnelToUpdate = new Map<string, { ref: any; data: Personnel }>();
+        const personIds = Object.keys(weeklyShiftCounts);
+  
+        // Read all personnel docs we need to modify first
+        for (const personId of personIds) {
           const personRef = doc(firestore, 'personnel', personId);
           const personDoc = await transaction.get(personRef);
           if (!personDoc.exists()) {
             throw new Error(`Personnel document with ID ${personId} not found.`);
           }
-          personnelToUpdate.push({ ref: personRef, data: personDoc.data() as Personnel });
+          personnelToUpdate.set(personId, { ref: personRef, data: personDoc.data() as Personnel });
         }
   
         // Now perform the updates based on the read data
-        for (const { ref, data } of personnelToUpdate) {
-          const personId = data.id;
-          const currentFirst = data.shiftCounts?.first || 0;
-          const currentSecond = data.shiftCounts?.second || 0;
-  
-          const newFirst = currentFirst + (weeklyShiftCounts[personId]?.first || 0);
-          const newSecond = currentSecond + (weeklyShiftCounts[personId]?.second || 0);
-  
-          transaction.update(ref, {
-            'shiftCounts.first': newFirst,
-            'shiftCounts.second': newSecond,
-          });
+        for (const personId of personIds) {
+          const { ref, data } = personnelToUpdate.get(personId)!;
+          
+          const newShiftCounts = {
+            first: (data.shiftCounts?.first || 0) + (weeklyShiftCounts[personId]?.first || 0),
+            second: (data.shiftCounts?.second || 0) + (weeklyShiftCounts[personId]?.second || 0),
+          };
+          
+          // Update the entire shiftCounts object for atomicity
+          transaction.update(ref, { shiftCounts: newShiftCounts });
         }
   
         // Finally, mark the schedule as published
@@ -362,7 +362,7 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
               </Button>
               <Button onClick={handlePublishSchedule} disabled={isPublishing}>
                   {isPublishing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-                  {isPublishing ? 'Publishing...' : 'Publish'}
+                  Publish
               </Button>
               <AlertDialog>
                 <AlertDialogTrigger asChild>
