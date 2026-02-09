@@ -359,7 +359,7 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
               </Button>
               <Button onClick={handlePublishSchedule} disabled={isPublishing}>
                   {isPublishing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-                  {isPublishing ? 'Updating...' : 'Publish &amp; Update History'}
+                  {isPublishing ? 'Publishing...' : 'Publish'}
               </Button>
               <AlertDialog>
                 <AlertDialogTrigger asChild>
