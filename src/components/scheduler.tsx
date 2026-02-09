@@ -10,7 +10,7 @@ import AppHeader from '@/components/header';
 import PersonnelPool from './personnel-pool';
 import WeeklyGrid from './weekly-grid';
 import { useFirestore, errorEmitter, FirestorePermissionError } from '@/firebase';
-import { doc, updateDoc, writeBatch, increment, setDoc } from 'firebase/firestore';
+import { doc, setDoc, runTransaction } from 'firebase/firestore';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -195,7 +195,7 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
     const reqRef = doc(firestore, 'requirements', requirement.id);
     const fieldToUpdate = shiftIndex === 1 ? 'requiredHeadcounts.shift1' : 'requiredHeadcounts.shift2';
     
-    updateDoc(reqRef, { [fieldToUpdate]: newHeadcount })
+    setDoc(reqRef, { [fieldToUpdate]: newHeadcount }, { merge: true })
         .catch(serverError => {
             toast({ variant: 'destructive', title: 'Update Failed', description: 'Could not save requirement change.' });
             const permissionError = new FirestorePermissionError({ path: reqRef.path, operation: 'update', requestResourceData: { [fieldToUpdate]: newHeadcount } });
@@ -213,45 +213,90 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
       toast({ variant: 'destructive', title: 'Error', description: 'Data not loaded.' });
       return;
     }
-
+  
     setIsPublishing(true);
-    
+  
     try {
-      const weeklyShiftCounts: Record<string, { first: number; second: number }> = {};
-      if (schedule.assignments) {
-        Object.values(schedule.assignments).flat().forEach(assignment => {
-          const personId = assignment.personnelId;
-          if (!weeklyShiftCounts[personId]) {
-            weeklyShiftCounts[personId] = { first: 0, second: 0 };
-          }
-          if (assignment.shiftIndex === 1) {
-            weeklyShiftCounts[personId].first++;
-          } else {
-            weeklyShiftCounts[personId].second++;
+      await runTransaction(firestore, async (transaction) => {
+        const scheduleRef = doc(firestore, 'schedules', schedule.id);
+        const persistedScheduleDoc = await transaction.get(scheduleRef);
+        const persistedSchedule = persistedScheduleDoc.data() as Schedule | undefined;
+  
+        const oldPersonnelIds = new Set<string>();
+        if (persistedSchedule?.isPublished && persistedSchedule.assignments) {
+          Object.values(persistedSchedule.assignments).flat().forEach(a => oldPersonnelIds.add(a.personnelId));
+        }
+  
+        const newPersonnelIds = new Set<string>();
+        if (schedule.assignments) {
+          Object.values(schedule.assignments).flat().forEach(a => newPersonnelIds.add(a.personnelId));
+        }
+  
+        const allInvolvedIds = Array.from(new Set([...oldPersonnelIds, ...newPersonnelIds]));
+  
+        if (allInvolvedIds.length === 0) {
+          transaction.set(scheduleRef, { ...schedule, isPublished: true }, { merge: true });
+          return;
+        }
+  
+        const personnelRefs = allInvolvedIds.map(id => doc(firestore, 'personnel', id));
+        const personnelDocs = await Promise.all(personnelRefs.map(ref => transaction.get(ref)));
+        
+        const personnelDataMap = new Map(personnelDocs.map(d => [d.id, d.data() as Personnel]));
+  
+        const oldWeeklyCounts: Record<string, { first: number; second: number }> = {};
+        if (persistedSchedule?.isPublished && persistedSchedule.assignments) {
+          Object.values(persistedSchedule.assignments).flat().forEach(assignment => {
+            if (!oldWeeklyCounts[assignment.personnelId]) {
+              oldWeeklyCounts[assignment.personnelId] = { first: 0, second: 0 };
+            }
+            if (assignment.shiftIndex === 1) oldWeeklyCounts[assignment.personnelId].first++;
+            else oldWeeklyCounts[assignment.personnelId].second++;
+          });
+        }
+  
+        const newWeeklyCounts: Record<string, { first: number; second: number }> = {};
+        if (schedule.assignments) {
+          Object.values(schedule.assignments).flat().forEach(assignment => {
+            if (!newWeeklyCounts[assignment.personnelId]) {
+              newWeeklyCounts[assignment.personnelId] = { first: 0, second: 0 };
+            }
+            if (assignment.shiftIndex === 1) newWeeklyCounts[assignment.personnelId].first++;
+            else newWeeklyCounts[assignment.personnelId].second++;
+          });
+        }
+  
+        allInvolvedIds.forEach(personId => {
+          const personData = personnelDataMap.get(personId);
+          const personRef = doc(firestore, 'personnel', personId);
+  
+          if (personData) {
+            const currentFirst = personData.shiftCounts?.first || 0;
+            const currentSecond = personData.shiftCounts?.second || 0;
+            
+            const oldFirst = oldWeeklyCounts[personId]?.first || 0;
+            const oldSecond = oldWeeklyCounts[personId]?.second || 0;
+            
+            const newFirst = newWeeklyCounts[personId]?.first || 0;
+            const newSecond = newWeeklyCounts[personId]?.second || 0;
+            
+            const finalFirst = (currentFirst - oldFirst) + newFirst;
+            const finalSecond = (currentSecond - oldSecond) + newSecond;
+  
+            transaction.update(personRef, {
+              shiftCounts: {
+                first: finalFirst < 0 ? 0 : finalFirst,
+                second: finalSecond < 0 ? 0 : finalSecond,
+              }
+            });
           }
         });
-      }
-
-      const personIdsToUpdate = Object.keys(weeklyShiftCounts);
-      const batch = writeBatch(firestore);
-
-      personIdsToUpdate.forEach(personId => {
-        const personRef = doc(firestore, 'personnel', personId);
-        const weekCounts = weeklyShiftCounts[personId];
-        batch.update(personRef, {
-          'shiftCounts.first': increment(weekCounts.first || 0),
-          'shiftCounts.second': increment(weekCounts.second || 0)
-        });
+  
+        transaction.set(scheduleRef, { ...schedule, isPublished: true }, { merge: true });
       });
-
-      const scheduleRef = doc(firestore, 'schedules', schedule.id);
-      // Use set with merge to create the doc if it doesn't exist
-      batch.set(scheduleRef, { isPublished: true }, { merge: true });
-      
-      await batch.commit();
-      
-      toast({ title: 'Schedule Published', description: 'Personnel history has been updated.' });
-
+  
+      toast({ title: 'Schedule Published', description: 'Personnel history has been updated correctly.' });
+  
     } catch (error: any) {
       console.error("Publishing failed:", error);
       const permissionError = new FirestorePermissionError({
