@@ -214,11 +214,10 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
     }
     
     setIsPublishing(true);
+    const scheduleRef = doc(firestore, 'schedules', schedule.id);
     
     try {
       await runTransaction(firestore, async (transaction) => {
-        const scheduleRef = doc(firestore, 'schedules', schedule.id);
-        
         const weeklyShiftCounts: Record<string, { first: number; second: number }> = {};
   
         if (schedule.assignments) {
@@ -269,7 +268,7 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
         description: error.message || "An error occurred while updating history.",
       });
       const permissionError = new FirestorePermissionError({
-        path: 'transaction-publish',
+        path: scheduleRef.path,
         operation: 'write',
       });
       errorEmitter.emit('permission-error', permissionError);
