@@ -219,11 +219,13 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
     try {
       await runTransaction(firestore, async (transaction) => {
         const scheduleRef = doc(firestore, 'schedules', schedule.id);
+        
+        // Read phase
         const persistedScheduleDoc = await transaction.get(scheduleRef);
         const persistedSchedule = persistedScheduleDoc.data() as Schedule | undefined;
   
         const oldPersonnelIds = new Set<string>();
-        if (persistedSchedule?.isPublished && persistedSchedule.assignments) {
+        if (persistedSchedule?.assignments) {
           Object.values(persistedSchedule.assignments).flat().forEach(a => oldPersonnelIds.add(a.personnelId));
         }
   
@@ -235,17 +237,18 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
         const allInvolvedIds = Array.from(new Set([...oldPersonnelIds, ...newPersonnelIds]));
   
         if (allInvolvedIds.length === 0) {
+          // If no one is assigned in old or new, just save the schedule state.
           transaction.set(scheduleRef, { ...schedule, isPublished: true }, { merge: true });
           return;
         }
   
         const personnelRefs = allInvolvedIds.map(id => doc(firestore, 'personnel', id));
         const personnelDocs = await Promise.all(personnelRefs.map(ref => transaction.get(ref)));
-        
         const personnelDataMap = new Map(personnelDocs.map(d => [d.id, d.data() as Personnel]));
-  
+        
+        // Calculation phase (after all reads)
         const oldWeeklyCounts: Record<string, { first: number; second: number }> = {};
-        if (persistedSchedule?.isPublished && persistedSchedule.assignments) {
+        if (persistedSchedule?.assignments) {
           Object.values(persistedSchedule.assignments).flat().forEach(assignment => {
             if (!oldWeeklyCounts[assignment.personnelId]) {
               oldWeeklyCounts[assignment.personnelId] = { first: 0, second: 0 };
@@ -265,7 +268,8 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
             else newWeeklyCounts[assignment.personnelId].second++;
           });
         }
-  
+        
+        // Write phase
         allInvolvedIds.forEach(personId => {
           const personData = personnelDataMap.get(personId);
           const personRef = doc(firestore, 'personnel', personId);
@@ -280,6 +284,7 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
             const newFirst = newWeeklyCounts[personId]?.first || 0;
             const newSecond = newWeeklyCounts[personId]?.second || 0;
             
+            // This is the key: New Total = Current Total - Old Contribution + New Contribution
             const finalFirst = (currentFirst - oldFirst) + newFirst;
             const finalSecond = (currentSecond - oldSecond) + newSecond;
   
@@ -292,6 +297,7 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
           }
         });
   
+        // Finally, update the schedule itself
         transaction.set(scheduleRef, { ...schedule, isPublished: true }, { merge: true });
       });
   
