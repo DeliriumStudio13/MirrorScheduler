@@ -10,7 +10,7 @@ import AppHeader from '@/components/header';
 import PersonnelPool from './personnel-pool';
 import WeeklyGrid from './weekly-grid';
 import { useFirestore, errorEmitter, FirestorePermissionError } from '@/firebase';
-import { doc, setDoc, runTransaction, updateDoc } from 'firebase/firestore';
+import { doc, setDoc, getDoc, writeBatch, increment, updateDoc } from 'firebase/firestore';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -223,83 +223,76 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
     setIsPublishing(true);
   
     try {
-      await runTransaction(firestore, async (transaction) => {
-        const scheduleRef = doc(firestore, 'schedules', schedule.id);
-        const year = schedule.id.split('-')[1]; // Schedule ID is "week-YYYY-WW"
-        
-        // --- 1. READ PHASE ---
-  
-        // Read the schedule as it currently exists in the database.
-        const persistedScheduleDoc = await transaction.get(scheduleRef);
-        const persistedSchedule = persistedScheduleDoc.data() as Schedule | undefined;
-  
-        // Calculate shift counts from the OLD schedule state.
-        const oldWeeklyCounts: Record<string, { first: number; second: number }> = {};
-        if (persistedSchedule?.assignments) {
-          Object.values(persistedSchedule.assignments).flat().forEach(assignment => {
-            const personId = assignment.personnelId;
-            if (!oldWeeklyCounts[personId]) oldWeeklyCounts[personId] = { first: 0, second: 0 };
-            if (assignment.shiftIndex === 1) oldWeeklyCounts[personId].first++;
-            else oldWeeklyCounts[personId].second++;
-          });
+      const scheduleRef = doc(firestore, 'schedules', schedule.id);
+      const year = schedule.id.split('-')[1];
+      const batch = writeBatch(firestore);
+
+      // 1. Get the previously saved schedule to calculate the "old" counts for idempotency
+      const persistedScheduleDoc = await getDoc(scheduleRef);
+      const persistedSchedule = persistedScheduleDoc.data() as Schedule | undefined;
+      
+      const oldWeeklyCounts: Record<string, { first: number; second: number }> = {};
+      if (persistedSchedule?.isPublished && persistedSchedule.assignments) {
+        for (const assignmentKey in persistedSchedule.assignments) {
+            const assignmentsInSlot = persistedSchedule.assignments[assignmentKey];
+            if (Array.isArray(assignmentsInSlot)) {
+                for (const assignment of assignmentsInSlot) {
+                    const personId = assignment.personnelId;
+                    if (!oldWeeklyCounts[personId]) oldWeeklyCounts[personId] = { first: 0, second: 0 };
+                    if (assignment.shiftIndex === 1) oldWeeklyCounts[personId].first++;
+                    else oldWeeklyCounts[personId].second++;
+                }
+            }
         }
-        
-        // Calculate shift counts from the NEW schedule state from the UI.
-        const newWeeklyCounts: Record<string, { first: number; second: number }> = {};
-        if (schedule.assignments) {
-          Object.values(schedule.assignments).flat().forEach(assignment => {
-            const personId = assignment.personnelId;
-            if (!newWeeklyCounts[personId]) newWeeklyCounts[personId] = { first: 0, second: 0 };
-            if (assignment.shiftIndex === 1) newWeeklyCounts[personId].first++;
-            else newWeeklyCounts[personId].second++;
-          });
+      }
+      
+      // 2. Calculate the "new" counts from the current UI state
+      const newWeeklyCounts: Record<string, { first: number; second: number }> = {};
+      if (schedule.assignments) {
+        for (const assignmentKey in schedule.assignments) {
+            const assignmentsInSlot = schedule.assignments[assignmentKey];
+            if (Array.isArray(assignmentsInSlot)) {
+                for (const assignment of assignmentsInSlot) {
+                    const personId = assignment.personnelId;
+                    if (!newWeeklyCounts[personId]) newWeeklyCounts[personId] = { first: 0, second: 0 };
+                    if (assignment.shiftIndex === 1) newWeeklyCounts[personId].first++;
+                    else newWeeklyCounts[personId].second++;
+                }
+            }
         }
+      }
 
-        // Get a unique list of all personnel IDs who have changes.
-        const allInvolvedIds = Array.from(new Set([...Object.keys(oldWeeklyCounts), ...Object.keys(newWeeklyCounts)]));
+      // 3. Determine all personnel involved to calculate deltas
+      const allInvolvedIds = Array.from(new Set([...Object.keys(oldWeeklyCounts), ...Object.keys(newWeeklyCounts)]));
 
-        if (allInvolvedIds.length === 0) {
-            // If no assignments in old or new schedule, just set the schedule as published and we are done.
-            transaction.set(scheduleRef, { ...schedule, isPublished: true }, { merge: true });
-            return;
-        }
-
-        // Read all personnel documents involved in this transaction.
-        const personnelRefs = allInvolvedIds.map(id => doc(firestore, 'personnel', id));
-        const personnelDocs = await Promise.all(personnelRefs.map(ref => transaction.get(ref)));
+      // 4. For each person, calculate the change (delta) and stage an atomic increment
+      allInvolvedIds.forEach(personId => {
+        const personRef = doc(firestore, 'personnel', personId);
         
-        // --- 2. WRITE PHASE ---
+        const oldFirst = oldWeeklyCounts[personId]?.first || 0;
+        const newFirst = newWeeklyCounts[personId]?.first || 0;
+        const deltaFirst = newFirst - oldFirst;
 
-        personnelDocs.forEach((personDoc) => {
-            if (!personDoc.exists()) return;
+        const oldSecond = oldWeeklyCounts[personId]?.second || 0;
+        const newSecond = newWeeklyCounts[personId]?.second || 0;
+        const deltaSecond = newSecond - oldSecond;
 
-            const personData = personDoc.data() as Personnel;
-            const personId = personData.id;
-            
-            // Get current yearly counts, or initialize if they don't exist.
-            const currentYearCounts = personData.shiftCounts?.[year] || { first: 0, second: 0 };
-            
-            const oldFirst = oldWeeklyCounts[personId]?.first || 0;
-            const oldSecond = oldWeeklyCounts[personId]?.second || 0;
-            
-            const newFirst = newWeeklyCounts[personId]?.first || 0;
-            const newSecond = newWeeklyCounts[personId]?.second || 0;
-
-            // The idempotent calculation: current total - old contribution + new contribution
-            const finalFirst = (currentYearCounts.first - oldFirst) + newFirst;
-            const finalSecond = (currentYearCounts.second - oldSecond) + newSecond;
-  
-            // Update the personnel document.
-            transaction.update(personDoc.ref, {
-              [`shiftCounts.${year}.first`]: Math.max(0, finalFirst),
-              [`shiftCounts.${year}.second`]: Math.max(0, finalSecond),
-            });
-        });
-  
-        // Finally, update the schedule document itself.
-        transaction.set(scheduleRef, { ...schedule, isPublished: true }, { merge: true });
+        // Stage the update. Firestore's increment is atomic and correctly handles
+        // cases where the field may not exist yet by initializing it.
+        if (deltaFirst !== 0) {
+            batch.update(personRef, { [`shiftCounts.${year}.first`]: increment(deltaFirst) });
+        }
+        if (deltaSecond !== 0) {
+            batch.update(personRef, { [`shiftCounts.${year}.second`]: increment(deltaSecond) });
+        }
       });
-  
+
+      // 5. Stage the update to the schedule document itself
+      batch.set(scheduleRef, { ...schedule, isPublished: true }, { merge: true });
+      
+      // 6. Commit all staged writes at once
+      await batch.commit();
+
       toast({ title: 'Schedule Published', description: 'Personnel history has been updated correctly.' });
   
     } catch (error: any) {
