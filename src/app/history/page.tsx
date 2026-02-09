@@ -4,91 +4,92 @@
 import { useCollection, useFirestore, useUser, useMemoFirebase } from '@/firebase';
 import { collection, query, orderBy } from 'firebase/firestore';
 import type { Personnel, Schedule } from '@/lib/types';
-import { Loader2, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import AppHeader from '@/components/header';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, useMemo } from 'react';
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from '@/components/ui/table';
 import { Card, CardContent } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { getWeekNumber } from '@/lib/utils';
-import { addDays, subDays } from 'date-fns';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
+// Main component
 export default function HistoryPage() {
   const { user, isUserLoading } = useUser();
   const firestore = useFirestore();
   const router = useRouter();
 
-  const [endDate, setEndDate] = useState(new Date());
+  // State for the selected year, defaulting to the current year
+  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear().toString());
 
+  // Redirect if not logged in
   useEffect(() => {
     if (!isUserLoading && !user) {
       router.push('/login');
     }
   }, [user, isUserLoading, router]);
 
+  // Fetch all personnel, ordered by name
   const personnelQuery = useMemoFirebase(() => {
     if (!firestore || !user) return null;
     return query(collection(firestore, 'personnel'), orderBy('name'));
   }, [firestore, user]);
   const { data: personnel, isLoading: isLoadingPersonnel } = useCollection<Personnel>(personnelQuery);
 
+  // Fetch all schedules
   const schedulesQuery = useMemoFirebase(() => {
     if (!firestore || !user) return null;
     return collection(firestore, 'schedules');
   }, [firestore, user]);
   const { data: schedules, isLoading: isLoadingSchedules } = useCollection<Schedule>(schedulesQuery);
-  
-  const schedulesMap = useMemo(() => {
-    if (!schedules) return new Map<string, Schedule>();
-    return new Map(schedules.map(s => [s.id, s]));
-  }, [schedules]);
 
-  const weekHeaders = useMemo(() => {
-    const headers = [];
-    for (let i = 2; i >= 0; i--) {
-      const date = subDays(endDate, i * 7);
-      const year = date.getFullYear();
-      const week = getWeekNumber(date);
-      headers.push({
-        label: `Week ${week}`,
-        scheduleId: `week-${year}-${week}`
-      });
-    }
-    return headers;
-  }, [endDate]);
+  // Memoized calculation for yearly shift totals.
+  // This is the new, robust logic that calculates totals from the source of truth.
+  const yearlyShiftTotals = useMemo(() => {
+    const totals = new Map<string, { first: number, second: number }>();
+    if (!personnel || !schedules) return totals;
 
-  const getShiftTypesForWeek = (personId: string, scheduleId: string): string => {
-    const schedule = schedulesMap.get(scheduleId);
-    if (!schedule || !schedule.assignments || !schedule.isPublished) return '—';
-
-    const shiftTypes = new Set<number>();
-    Object.values(schedule.assignments).flat().forEach(assignment => {
-      if (assignment.personnelId === personId) {
-        shiftTypes.add(assignment.shiftIndex);
-      }
+    // Initialize totals for all personnel to ensure everyone is listed
+    personnel.forEach(p => {
+      totals.set(p.id, { first: 0, second: 0 });
     });
 
-    if (shiftTypes.size === 0) return '—';
-    const types = Array.from(shiftTypes).sort();
-    if (types.length === 2) return '1st & 2nd';
-    if (types[0] === 1) return '1st';
-    if (types[0] === 2) return '2nd';
-    return '—';
-  };
+    // Filter for published schedules in the selected year
+    const relevantSchedules = schedules.filter(
+      s => s.isPublished && s.id.startsWith(`week-${selectedYear}`)
+    );
 
-  const handlePrevWeeks = () => {
-    setEndDate(subDays(endDate, 21));
-  };
+    // Aggregate counts from the relevant schedules
+    for (const schedule of relevantSchedules) {
+      for (const assignmentList of Object.values(schedule.assignments)) {
+        for (const assignment of assignmentList) {
+          const personTotal = totals.get(assignment.personnelId);
+          if (personTotal) {
+            if (assignment.shiftIndex === 1) {
+              personTotal.first++;
+            } else if (assignment.shiftIndex === 2) {
+              personTotal.second++;
+            }
+          }
+        }
+      }
+    }
 
-  const handleNextWeeks = () => {
-    setEndDate(addDays(endDate, 21));
-  };
+    return totals;
+  }, [personnel, schedules, selectedYear]);
 
+  // Create a list of available years for the dropdown selector
+  const availableYears = useMemo(() => {
+    if (!schedules) return [new Date().getFullYear().toString()];
+    const years = new Set(schedules.map(s => s.id.split('-')[1]));
+    if (!years.has(new Date().getFullYear().toString())) {
+      years.add(new Date().getFullYear().toString());
+    }
+    return Array.from(years).sort((a, b) => parseInt(b) - parseInt(a));
+  }, [schedules]);
 
   const isLoading = isUserLoading || isLoadingPersonnel || isLoadingSchedules;
-  const yearForTotals = endDate.getFullYear().toString();
 
+  // Loading state
   if (isLoading || !user) {
     return (
       <div className="flex h-screen w-full flex-col">
@@ -100,48 +101,61 @@ export default function HistoryPage() {
     );
   }
 
+  // Main UI
   return (
     <div className="flex h-screen w-full flex-col">
       <AppHeader />
       <main className="flex-1 overflow-auto p-4 sm:p-6 lg:p-8">
-        <div className="mb-6">
-          <h1 className="text-3xl font-bold font-headline">Personnel Shift History</h1>
-          <p className="text-muted-foreground">Review the historical shift counts for each staff member.</p>
+        <div className="mb-6 flex items-center justify-between">
+          <div>
+            <h1 className="text-3xl font-bold font-headline">Personnel Shift History</h1>
+            <p className="text-muted-foreground">Review the historical shift counts for each staff member by year.</p>
+          </div>
+          <div className="w-[120px]">
+            <Select value={selectedYear} onValueChange={setSelectedYear}>
+              <SelectTrigger>
+                <SelectValue placeholder="Select year" />
+              </SelectTrigger>
+              <SelectContent>
+                {availableYears.map(year => (
+                  <SelectItem key={year} value={year}>{year}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
         <Card>
           <CardContent className="p-0">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-[250px]">Name</TableHead>
-                  {weekHeaders.map((header, index) => (
-                    <TableHead key={header.scheduleId} className="text-center">
-                       <div className="flex items-center justify-center gap-2">
-                         {index === 0 && <Button variant="ghost" size="icon" className="h-6 w-6" onClick={handlePrevWeeks}><ChevronLeft className="h-4 w-4" /></Button>}
-                         <span>{header.label}</span>
-                         {index === weekHeaders.length - 1 && <Button variant="ghost" size="icon" className="h-6 w-6" onClick={handleNextWeeks}><ChevronRight className="h-4 w-4" /></Button>}
-                       </div>
-                    </TableHead>
-                  ))}
-                  <TableHead className="text-center">Total First ({yearForTotals})</TableHead>
-                  <TableHead className="text-center">Total Second ({yearForTotals})</TableHead>
-                  <TableHead className="text-center">Total ({yearForTotals})</TableHead>
+                  <TableHead className="w-[300px]">Name</TableHead>
+                  <TableHead className="text-center">Total 1st Shifts</TableHead>
+                  <TableHead className="text-center">Total 2nd Shifts</TableHead>
+                  <TableHead className="text-center font-bold">Grand Total</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {(personnel || []).map((person) => (
-                  <TableRow key={person.id}>
-                    <TableCell className="font-medium">{person.name}</TableCell>
-                    {weekHeaders.map(header => (
-                        <TableCell key={`${person.id}-${header.scheduleId}`} className="text-center">
-                            {getShiftTypesForWeek(person.id, header.scheduleId)}
+                {(personnel || []).map((person) => {
+                  const totals = yearlyShiftTotals.get(person.id) || { first: 0, second: 0 };
+                  const grandTotal = totals.first + totals.second;
+
+                  return (
+                    <TableRow key={person.id}>
+                      <TableCell className="font-medium">{person.name}</TableCell>
+                      <TableCell className="text-center">{totals.first}</TableCell>
+                      <TableCell className="text-center">{totals.second}</TableCell>
+                      <TableCell className="text-center font-bold">{grandTotal}</TableCell>
+                    </TableRow>
+                  );
+                })}
+                 {(personnel?.length || 0) === 0 && (
+                    <TableRow>
+                        <TableCell colSpan={4} className="text-center text-muted-foreground h-24">
+                            No personnel found.
                         </TableCell>
-                    ))}
-                    <TableCell className="text-center">{person.shiftCounts?.[yearForTotals]?.first || 0}</TableCell>
-                    <TableCell className="text-center">{person.shiftCounts?.[yearForTotals]?.second || 0}</TableCell>
-                    <TableCell className="text-center">{(person.shiftCounts?.[yearForTotals]?.first || 0) + (person.shiftCounts?.[yearForTotals]?.second || 0)}</TableCell>
-                  </TableRow>
-                ))}
+                    </TableRow>
+                 )}
               </TableBody>
             </Table>
           </CardContent>
