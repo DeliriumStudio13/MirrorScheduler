@@ -9,7 +9,7 @@ import AppHeader from '@/components/header';
 import PersonnelPool from './personnel-pool';
 import WeeklyGrid from './weekly-grid';
 import { useFirestore, errorEmitter, FirestorePermissionError } from '@/firebase';
-import { doc, updateDoc, runTransaction } from 'firebase/firestore';
+import { doc, updateDoc, writeBatch, increment } from 'firebase/firestore';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -212,78 +212,62 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
       toast({ variant: 'destructive', title: 'Error', description: 'Data not loaded.' });
       return;
     }
+
+    if (schedule.isPublished) {
+      toast({
+          title: 'Already Published',
+          description: 'This week\'s schedule has already been published.',
+          variant: 'destructive'
+      });
+      return;
+    }
     
     setIsPublishing(true);
-    const scheduleRef = doc(firestore, 'schedules', schedule.id);
     
     try {
-      await runTransaction(firestore, async (transaction) => {
-        // --- Step 1: All Reads ---
-        
-        // Calculate which personnel worked this week and their shift types.
-        const weeklyShiftCounts: Record<string, { first: number; second: number }> = {};
-        if (schedule.assignments) {
-          Object.values(schedule.assignments).flat().forEach(assignment => {
-            const personId = assignment.personnelId;
-            if (!weeklyShiftCounts[personId]) {
-              weeklyShiftCounts[personId] = { first: 0, second: 0 };
-            }
-            if (assignment.shiftIndex === 1) {
-              weeklyShiftCounts[personId].first++;
-            } else {
-              weeklyShiftCounts[personId].second++;
-            }
-          });
-        }
-        
-        const personIdsToUpdate = Object.keys(weeklyShiftCounts);
-        if (personIdsToUpdate.length === 0) {
-            // No assignments, just mark as published and exit.
-            transaction.set(scheduleRef, { isPublished: true }, { merge: true });
-            return;
-        }
-
-        // Create references and perform all personnel reads.
-        const personRefs = personIdsToUpdate.map(id => doc(firestore, 'personnel', id));
-        const personDocs = await Promise.all(personRefs.map(ref => transaction.get(ref)));
-
-        // --- Step 2: All Writes ---
-
-        // Iterate through the fetched documents and queue up the updates.
-        personDocs.forEach((personDoc, index) => {
-          const personId = personIdsToUpdate[index];
-          if (!personDoc.exists()) {
-            console.warn(`Personnel with ID ${personId} not found during publish. Skipping.`);
-            return; // a forEach 'continue'
+      const weeklyShiftCounts: Record<string, { first: number; second: number }> = {};
+      if (schedule.assignments) {
+        Object.values(schedule.assignments).flat().forEach(assignment => {
+          const personId = assignment.personnelId;
+          if (!weeklyShiftCounts[personId]) {
+            weeklyShiftCounts[personId] = { first: 0, second: 0 };
           }
-
-          const oldData = personDoc.data();
-          const oldCounts = oldData.shiftCounts || { first: 0, second: 0 };
-          const weekCounts = weeklyShiftCounts[personId];
-  
-          const newCounts = {
-            first: (oldCounts.first || 0) + (weekCounts.first || 0),
-            second: (oldCounts.second || 0) + (weekCounts.second || 0),
-          };
-          
-          transaction.update(personDoc.ref, { shiftCounts: newCounts });
+          if (assignment.shiftIndex === 1) {
+            weeklyShiftCounts[personId].first++;
+          } else {
+            weeklyShiftCounts[personId].second++;
+          }
         });
-  
-        // Finally, queue the write for the schedule document itself.
-        transaction.set(scheduleRef, { isPublished: true }, { merge: true });
+      }
+
+      const personIdsToUpdate = Object.keys(weeklyShiftCounts);
+      const batch = writeBatch(firestore);
+
+      personIdsToUpdate.forEach(personId => {
+        const personRef = doc(firestore, 'personnel', personId);
+        const weekCounts = weeklyShiftCounts[personId];
+        batch.update(personRef, {
+          'shiftCounts.first': increment(weekCounts.first || 0),
+          'shiftCounts.second': increment(weekCounts.second || 0)
+        });
       });
-  
+
+      const scheduleRef = doc(firestore, 'schedules', schedule.id);
+      batch.set(scheduleRef, { isPublished: true }, { merge: true });
+      
+      await batch.commit();
+      
       toast({ title: 'Schedule Published', description: 'Personnel history has been updated.' });
-  
+
     } catch (error: any) {
-      console.error("Transaction failed: ", error);
+      console.error("Publishing failed:", error);
       toast({
         variant: "destructive",
         title: "Publish Failed",
         description: error.message || "An error occurred while updating history.",
       });
       const permissionError = new FirestorePermissionError({
-        path: scheduleRef.path,
+        path: 'batch-publish-operation',
         operation: 'write',
       });
       errorEmitter.emit('permission-error', permissionError);
