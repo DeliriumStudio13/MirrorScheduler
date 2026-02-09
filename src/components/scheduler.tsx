@@ -208,79 +208,88 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
     onClearSchedule();
   };
 
-  const handlePublishSchedule = () => {
+  const handlePublishSchedule = async () => {
     if (!firestore || !schedule || !personnel) {
       toast({ variant: 'destructive', title: 'Error', description: 'Data not loaded.' });
       return;
     }
 
+    if (schedule.isPublished || schedule.publishedAt) {
+      toast({ title: 'Already Published', description: 'This week has already been published and its history updated.' });
+      return;
+    }
+
     setIsPublishing(true);
 
-    const currentScheduleRef = doc(firestore, 'schedules', schedule.id);
-    const scheduleUpdateData = { isPublished: true };
+    const weeklyShiftCounts: Record<string, { first: number; second: number }> = {};
 
-    setDoc(currentScheduleRef, scheduleUpdateData, { merge: true })
-      .then(async () => {
-        try {
-          const schedulesQuery = query(collection(firestore, 'schedules'), where('isPublished', '==', true));
-          const schedulesSnapshot = await getDocs(schedulesQuery);
-
-          const personnelShiftTotals: Record<string, { first: number, second: number }> = {};
-          personnel.forEach(p => {
-            personnelShiftTotals[p.id] = { first: 0, second: 0 };
-          });
-
-          schedulesSnapshot.forEach(scheduleDoc => {
-            const publishedSchedule = scheduleDoc.data() as Schedule;
-            if (publishedSchedule.assignments) {
-              Object.values(publishedSchedule.assignments).flat().forEach(assignment => {
-                if (personnelShiftTotals[assignment.personnelId]) {
-                  if (assignment.shiftIndex === 1) {
-                    personnelShiftTotals[assignment.personnelId].first++;
-                  } else {
-                    personnelShiftTotals[assignment.personnelId].second++;
-                  }
-                }
-              });
-            }
-          });
-
-          const batch = writeBatch(firestore);
-          personnel.forEach(person => {
-            const personRef = doc(firestore, 'personnel', person.id);
-            const shiftCountsData = { shiftCounts: personnelShiftTotals[person.id] };
-            batch.update(personRef, shiftCountsData);
-          });
-
-          return batch.commit().then(() => {
-            toast({
-              title: 'History Updated',
-              description: 'Personnel shift history has been successfully recalculated.',
-            });
-          }).catch(() => {
-            const permissionError = new FirestorePermissionError({
-              path: 'personnel (batch update)',
-              operation: 'write',
-            });
-            errorEmitter.emit('permission-error', permissionError);
-          });
-
-        } catch (readError) {
-          console.error("Failed to read schedules for history update: ", readError);
-          toast({ variant: 'destructive', title: 'Update Failed', description: 'Could not read schedules to update history.' });
+    // 1. Calculate shift counts for the current week ONLY.
+    if (schedule.assignments) {
+      Object.values(schedule.assignments).flat().forEach(assignment => {
+        const personId = assignment.personnelId;
+        if (!weeklyShiftCounts[personId]) {
+          weeklyShiftCounts[personId] = { first: 0, second: 0 };
         }
-      })
-      .catch(() => {
-        const permissionError = new FirestorePermissionError({ 
-            path: currentScheduleRef.path, 
-            operation: 'update', 
-            requestResourceData: scheduleUpdateData 
+        if (assignment.shiftIndex === 1) {
+          weeklyShiftCounts[personId].first++;
+        } else {
+          weeklyShiftCounts[personId].second++;
+        }
+      });
+    }
+
+    if (Object.keys(weeklyShiftCounts).length === 0) {
+        toast({ title: 'Publishing Skipped', description: 'No assignments to publish for this week.' });
+        setIsPublishing(false);
+        return;
+    }
+
+    try {
+        const batch = writeBatch(firestore);
+        const personnelMap = new Map(personnel.map(p => [p.id, p]));
+
+        // 2. For each person who worked this week, update their total shift counts.
+        for (const personId in weeklyShiftCounts) {
+            const personRef = doc(firestore, 'personnel', personId);
+            const personDoc = personnelMap.get(personId);
+
+            if (personDoc) {
+                const currentFirst = personDoc.shiftCounts?.first || 0;
+                const currentSecond = personDoc.shiftCounts?.second || 0;
+                
+                const newFirst = currentFirst + weeklyShiftCounts[personId].first;
+                const newSecond = currentSecond + weeklyShiftCounts[personId].second;
+
+                batch.update(personRef, {
+                    'shiftCounts.first': newFirst,
+                    'shiftCounts.second': newSecond,
+                });
+            }
+        }
+
+        // 3. Mark the schedule as published.
+        const scheduleRef = doc(firestore, 'schedules', schedule.id);
+        batch.update(scheduleRef, {
+            isPublished: true,
+            publishedAt: Date.now(),
+        });
+
+        // 4. Commit the atomic batch.
+        await batch.commit();
+
+        toast({ title: 'Schedule Published', description: 'Personnel history has been updated incrementally.' });
+
+    } catch (error) {
+        console.error("Publishing failed:", error);
+        toast({ variant: 'destructive', title: 'Publish Failed', description: 'An error occurred while updating history.' });
+        const permissionError = new FirestorePermissionError({
+            path: 'batch-publish-schedule',
+            operation: 'write',
         });
         errorEmitter.emit('permission-error', permissionError);
-      })
-      .finally(() => {
+    } finally {
         setIsPublishing(false);
-      });
+    }
   };
   
   const handleWeekSelect = (week: number) => {
@@ -350,7 +359,7 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
               </Button>
               <Button onClick={handlePublishSchedule} disabled={isPublishing}>
                   {isPublishing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-                  {isPublishing ? 'Updating...' : 'Publish & Update History'}
+                  {isPublishing ? 'Updating...' : 'Publish &amp; Update History'}
               </Button>
               <AlertDialog>
                 <AlertDialogTrigger asChild>

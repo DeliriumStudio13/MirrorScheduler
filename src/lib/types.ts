@@ -48,6 +48,7 @@ export type Schedule = {
     [key: string]: Assignment[];
   };
   isPublished?: boolean;
+  publishedAt?: number;
 };
 
 export type Day = 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat' | 'Sun';
