@@ -82,7 +82,7 @@ service cloud.firestore {
     match /personnel/{personnelId} {
       allow get, list: if request.auth != null;
       allow create: if request.auth != null && isConsistentId(personnelId);
-      allow update: if request.auth != null && isExistingDoc() && isImmutableId();
+      allow update: if request.auth != null && isExistingDoc();
       allow delete: if request.auth != null && isExistingDoc();
     }
 
@@ -112,7 +112,7 @@ service cloud.firestore {
     match /schedules/{scheduleId} {
       allow get, list: if request.auth != null;
       allow create: if request.auth != null && isConsistentId(scheduleId);
-      allow update: if request.auth != null && isExistingDoc() && isImmutableId();
+      allow update: if request.auth != null && isExistingDoc();
       allow delete: if request.auth != null && isExistingDoc();
     }
     
