@@ -1,3 +1,4 @@
+
 'use client';
 
 import { useForm, Controller } from 'react-hook-form';
@@ -30,6 +31,8 @@ export function PersonnelForm({ person, skills, onClose }: { person?: Personnel;
     defaultValues: person || { name: '', skills: [], shifts: 5, isActive: true },
   });
 
+  const currentYear = new Date().getFullYear().toString();
+
   const onSubmit = (data: z.infer<typeof personnelSchema>) => {
     if (person) {
       const docRef = doc(firestore, 'personnel', person.id);
@@ -48,7 +51,7 @@ export function PersonnelForm({ person, skills, onClose }: { person?: Personnel;
         skills: data.skills,
         shifts: data.shifts,
         isActive: data.isActive,
-        shiftCounts: { first: 0, second: 0 },
+        shiftCounts: {}, // Initialize with an empty object for yearly counts
       };
       setDoc(newDocRef, personnelData).catch((serverError) => {
         const permissionError = new FirestorePermissionError({ path: newDocRef.path, operation: 'create', requestResourceData: personnelData });
@@ -103,10 +106,10 @@ export function PersonnelForm({ person, skills, onClose }: { person?: Personnel;
       </div>
       {person && (
         <div>
-          <Label>Historical Shift Counts</Label>
+          <Label>Historical Shift Counts ({currentYear})</Label>
           <div className="flex items-center gap-4 mt-2 text-sm text-muted-foreground">
-            <span>First Shifts: {person.shiftCounts?.first || 0}</span>
-            <span>Second Shifts: {person.shiftCounts?.second || 0}</span>
+            <span>First Shifts: {person.shiftCounts?.[currentYear]?.first || 0}</span>
+            <span>Second Shifts: {person.shiftCounts?.[currentYear]?.second || 0}</span>
           </div>
         </div>
       )}

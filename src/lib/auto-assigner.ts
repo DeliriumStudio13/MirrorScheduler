@@ -68,8 +68,12 @@ function sortCandidates(
                     break;
 
                 case 'balance-shift-types':
-                    const balanceA = ((a.shiftCounts?.second || 0) + 1) / ((a.shiftCounts?.first || 0) + 1);
-                    const balanceB = ((b.shiftCounts?.second || 0) + 1) / ((b.shiftCounts?.first || 0) + 1);
+                    const year = new Date().getFullYear().toString();
+                    const yearCountsA = a.shiftCounts?.[year] || { first: 0, second: 0 };
+                    const yearCountsB = b.shiftCounts?.[year] || { first: 0, second: 0 };
+
+                    const balanceA = (yearCountsA.second + 1) / (yearCountsA.first + 1);
+                    const balanceB = (yearCountsB.second + 1) / (yearCountsB.first + 1);
                     if (context.shiftIndex === 1 && balanceA !== balanceB) sortValue = balanceB - balanceA; // Prioritize those who worked more 2nd shifts
                     if (context.shiftIndex === 2 && balanceA !== balanceB) sortValue = balanceA - balanceB; // Prioritize those who worked more 1st shifts
                     break;

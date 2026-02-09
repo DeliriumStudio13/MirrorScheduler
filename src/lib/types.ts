@@ -16,8 +16,10 @@ export interface Personnel {
   shifts: number;
   avatarUrl?: string;
   shiftCounts?: {
-    first: number;
-    second: number;
+    [year: string]: {
+      first: number;
+      second: number;
+    };
   };
 }
 

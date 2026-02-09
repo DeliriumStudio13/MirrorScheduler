@@ -60,7 +60,7 @@ async function seedCollection(firestore: Firestore, collectionName: string, data
                 const newDocRef = doc(firestore, collectionName, id);
                 let docData = { ...item, id };
                  if (collectionName === 'personnel') {
-                    docData = { ...docData, shiftCounts: { first: 0, second: 0 } };
+                    docData = { ...docData, shiftCounts: {} }; // Initialize with empty object
                 }
                 batch.set(newDocRef, docData);
             });
@@ -69,22 +69,36 @@ async function seedCollection(firestore: Firestore, collectionName: string, data
              if (collectionName === 'personnel') {
                 const batch = writeBatch(firestore);
                 let needsUpdate = false;
-                snapshot.docs.forEach(docSnap => {
-                    const person = docSnap.data() as Personnel;
+                const currentYear = new Date().getFullYear().toString();
+
+                for (const docSnap of snapshot.docs) {
+                    const person = docSnap.data() as any; // Use any to inspect old structure
                     const updateData: {[key: string]: any} = {};
+                    
+                    // Check for old structure: shiftCounts is an object with 'first' property
+                    if (person.shiftCounts && person.shiftCounts.first !== undefined && !person.shiftCounts[currentYear]) {
+                        console.log(`Migrating shiftCounts for ${person.name}...`);
+                        const oldCounts = person.shiftCounts as { first: number, second: number };
+                        updateData.shiftCounts = {
+                            [currentYear]: oldCounts
+                        };
+                        needsUpdate = true;
+                    } else if (person.shiftCounts === undefined) {
+                        updateData.shiftCounts = {}; // Initialize if missing
+                        needsUpdate = true;
+                    }
+
                     if (person.shifts === undefined) {
                         updateData.shifts = 5;
-                    }
-                    if (person.shiftCounts === undefined) {
-                        updateData.shiftCounts = { first: 0, second: 0 };
-                    }
-                    if (Object.keys(updateData).length > 0) {
                         needsUpdate = true;
+                    }
+
+                    if (Object.keys(updateData).length > 0) {
                         batch.update(docSnap.ref, updateData);
                     }
-                });
+                }
                 if (needsUpdate) {
-                    console.log('Updating existing personnel with default shifts/shiftCounts...');
+                    console.log('Updating/migrating existing personnel...');
                     await batch.commit();
                 }
             }

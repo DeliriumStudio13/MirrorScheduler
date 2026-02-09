@@ -1,3 +1,4 @@
+
 'use client';
 
 import { useCollection, useFirestore, useUser, useMemoFirebase } from '@/firebase';
@@ -86,6 +87,7 @@ export default function HistoryPage() {
 
 
   const isLoading = isUserLoading || isLoadingPersonnel || isLoadingSchedules;
+  const yearForTotals = endDate.getFullYear().toString();
 
   if (isLoading || !user) {
     return (
@@ -121,9 +123,9 @@ export default function HistoryPage() {
                        </div>
                     </TableHead>
                   ))}
-                  <TableHead className="text-center">Total First Shifts</TableHead>
-                  <TableHead className="text-center">Total Second Shifts</TableHead>
-                  <TableHead className="text-center">Total Shifts Worked</TableHead>
+                  <TableHead className="text-center">Total First ({yearForTotals})</TableHead>
+                  <TableHead className="text-center">Total Second ({yearForTotals})</TableHead>
+                  <TableHead className="text-center">Total ({yearForTotals})</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -135,9 +137,9 @@ export default function HistoryPage() {
                             {getShiftTypesForWeek(person.id, header.scheduleId)}
                         </TableCell>
                     ))}
-                    <TableCell className="text-center">{person.shiftCounts?.first || 0}</TableCell>
-                    <TableCell className="text-center">{person.shiftCounts?.second || 0}</TableCell>
-                    <TableCell className="text-center">{(person.shiftCounts?.first || 0) + (person.shiftCounts?.second || 0)}</TableCell>
+                    <TableCell className="text-center">{person.shiftCounts?.[yearForTotals]?.first || 0}</TableCell>
+                    <TableCell className="text-center">{person.shiftCounts?.[yearForTotals]?.second || 0}</TableCell>
+                    <TableCell className="text-center">{(person.shiftCounts?.[yearForTotals]?.first || 0) + (person.shiftCounts?.[yearForTotals]?.second || 0)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

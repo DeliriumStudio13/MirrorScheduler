@@ -77,6 +77,7 @@ export default function PersonnelPage() {
   };
 
   const isLoading = isUserLoading || isLoadingPersonnel || isLoadingSkills;
+  const currentYear = new Date().getFullYear().toString();
 
   if (isLoading || !user) {
     return (
@@ -121,7 +122,7 @@ export default function PersonnelPage() {
                 <TableHead className="w-[200px]">Name</TableHead>
                 <TableHead>Skills</TableHead>
                 <TableHead className="w-[100px]">Shifts</TableHead>
-                <TableHead>History (1st/2nd)</TableHead>
+                <TableHead>History (1st/2nd, {currentYear})</TableHead>
                 <TableHead className="w-[150px]">Status</TableHead>
                 <TableHead className="w-[120px] text-right">Actions</TableHead>
               </TableRow>
@@ -152,7 +153,7 @@ export default function PersonnelPage() {
                     />
                   </TableCell>
                   <TableCell>
-                    {`${person.shiftCounts?.first || 0} / ${person.shiftCounts?.second || 0}`}
+                    {`${person.shiftCounts?.[currentYear]?.first || 0} / ${person.shiftCounts?.[currentYear]?.second || 0}`}
                   </TableCell>
                   <TableCell>
                     <div className="flex items-center gap-2">

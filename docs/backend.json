@@ -73,13 +73,16 @@
         },
         "shiftCounts": {
           "type": "object",
-          "description": "Cumulative historical counts of shifts worked.",
-          "properties": {
-            "first": {
-              "type": "number"
-            },
-            "second": {
-              "type": "number"
+          "description": "Cumulative historical counts of shifts worked, keyed by year.",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "first": {
+                "type": "number"
+              },
+              "second": {
+                "type": "number"
+              }
             }
           }
         }

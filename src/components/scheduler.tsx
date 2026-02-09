@@ -219,34 +219,13 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
     try {
       await runTransaction(firestore, async (transaction) => {
         const scheduleRef = doc(firestore, 'schedules', schedule.id);
+        const year = schedule.id.split('-')[1]; // Schedule ID is "week-YYYY-WW"
         
-        // Read phase
+        // 1. READ PHASE: Get the previously saved version of this week's schedule
         const persistedScheduleDoc = await transaction.get(scheduleRef);
         const persistedSchedule = persistedScheduleDoc.data() as Schedule | undefined;
   
-        const oldPersonnelIds = new Set<string>();
-        if (persistedSchedule?.assignments) {
-          Object.values(persistedSchedule.assignments).flat().forEach(a => oldPersonnelIds.add(a.personnelId));
-        }
-  
-        const newPersonnelIds = new Set<string>();
-        if (schedule.assignments) {
-          Object.values(schedule.assignments).flat().forEach(a => newPersonnelIds.add(a.personnelId));
-        }
-  
-        const allInvolvedIds = Array.from(new Set([...oldPersonnelIds, ...newPersonnelIds]));
-  
-        if (allInvolvedIds.length === 0) {
-          // If no one is assigned in old or new, just save the schedule state.
-          transaction.set(scheduleRef, { ...schedule, isPublished: true }, { merge: true });
-          return;
-        }
-  
-        const personnelRefs = allInvolvedIds.map(id => doc(firestore, 'personnel', id));
-        const personnelDocs = await Promise.all(personnelRefs.map(ref => transaction.get(ref)));
-        const personnelDataMap = new Map(personnelDocs.map(d => [d.id, d.data() as Personnel]));
-        
-        // Calculation phase (after all reads)
+        // Calculate shift counts from the OLD schedule state
         const oldWeeklyCounts: Record<string, { first: number; second: number }> = {};
         if (persistedSchedule?.assignments) {
           Object.values(persistedSchedule.assignments).flat().forEach(assignment => {
@@ -257,7 +236,8 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
             else oldWeeklyCounts[assignment.personnelId].second++;
           });
         }
-  
+        
+        // Calculate shift counts from the NEW schedule state (the one being published)
         const newWeeklyCounts: Record<string, { first: number; second: number }> = {};
         if (schedule.assignments) {
           Object.values(schedule.assignments).flat().forEach(assignment => {
@@ -268,15 +248,29 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
             else newWeeklyCounts[assignment.personnelId].second++;
           });
         }
+
+        const allInvolvedIds = Array.from(new Set([...Object.keys(oldWeeklyCounts), ...Object.keys(newWeeklyCounts)]));
+
+        // If no one is assigned in old or new, just save the schedule state.
+        if (allInvolvedIds.length === 0) {
+            transaction.set(scheduleRef, { ...schedule, isPublished: true }, { merge: true });
+            return;
+        }
+
+        // READ PHASE: Get the current personnel documents for everyone involved
+        const personnelRefs = allInvolvedIds.map(id => doc(firestore, 'personnel', id));
+        const personnelDocs = await Promise.all(personnelRefs.map(ref => transaction.get(ref)));
+        const personnelDataMap = new Map(personnelDocs.map(d => [d.id, d.data() as Personnel]));
         
-        // Write phase
+        // 2. WRITE PHASE
         allInvolvedIds.forEach(personId => {
           const personData = personnelDataMap.get(personId);
           const personRef = doc(firestore, 'personnel', personId);
   
           if (personData) {
-            const currentFirst = personData.shiftCounts?.first || 0;
-            const currentSecond = personData.shiftCounts?.second || 0;
+            const currentYearCounts = personData.shiftCounts?.[year] || { first: 0, second: 0 };
+            const currentFirst = currentYearCounts.first;
+            const currentSecond = currentYearCounts.second;
             
             const oldFirst = oldWeeklyCounts[personId]?.first || 0;
             const oldSecond = oldWeeklyCounts[personId]?.second || 0;
@@ -284,20 +278,19 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
             const newFirst = newWeeklyCounts[personId]?.first || 0;
             const newSecond = newWeeklyCounts[personId]?.second || 0;
             
-            // This is the key: New Total = Current Total - Old Contribution + New Contribution
+            // IDEMPOTENT UPDATE: New Total = Current Total - Old Contribution + New Contribution
             const finalFirst = (currentFirst - oldFirst) + newFirst;
             const finalSecond = (currentSecond - oldSecond) + newSecond;
   
+            // Use dot notation to update nested fields in the map
             transaction.update(personRef, {
-              shiftCounts: {
-                first: finalFirst < 0 ? 0 : finalFirst,
-                second: finalSecond < 0 ? 0 : finalSecond,
-              }
+              [`shiftCounts.${year}.first`]: finalFirst < 0 ? 0 : finalFirst,
+              [`shiftCounts.${year}.second`]: finalSecond < 0 ? 0 : finalSecond,
             });
           }
         });
   
-        // Finally, update the schedule itself
+        // Finally, update the schedule itself with the new assignments and published status
         transaction.set(scheduleRef, { ...schedule, isPublished: true }, { merge: true });
       });
   
@@ -305,16 +298,16 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
   
     } catch (error: any) {
       console.error("Publishing failed:", error);
-      const permissionError = new FirestorePermissionError({
-        path: `schedules/${schedule.id}`,
-        operation: 'write',
-      });
-      errorEmitter.emit('permission-error', permissionError);
       toast({
         variant: "destructive",
         title: "Publish Failed",
         description: error.message || "An error occurred while updating history.",
       });
+      const permissionError = new FirestorePermissionError({
+        path: `schedules/${schedule.id}`,
+        operation: 'write',
+      });
+      errorEmitter.emit('permission-error', permissionError);
     } finally {
       setIsPublishing(false);
     }
