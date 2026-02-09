@@ -10,7 +10,7 @@ import AppHeader from '@/components/header';
 import PersonnelPool from './personnel-pool';
 import WeeklyGrid from './weekly-grid';
 import { useFirestore, errorEmitter, FirestorePermissionError } from '@/firebase';
-import { doc, setDoc, runTransaction } from 'firebase/firestore';
+import { doc, setDoc, runTransaction, updateDoc } from 'firebase/firestore';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -131,7 +131,7 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
     // ASSIGN: Dragging from the personnel pool to a schedule slot
     else if (!isMovingFromSchedule && targetMachineId !== null && targetDayIndex !== null && targetShiftIndex !== null) {
         // --- Start Validation ---
-        // A person cannot be assigned to two different machines for the same shift on the same day.
+        // A person cannot be assigned to the same shift on the same day if they are already on another machine.
         let isAlreadyAssignedToThisShift = false;
         for (const key in schedule.assignments) {
             if (key.endsWith(`-${targetDayIndex}`)) {
@@ -196,7 +196,7 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
     const reqRef = doc(firestore, 'requirements', requirement.id);
     const fieldToUpdate = shiftIndex === 1 ? 'requiredHeadcounts.shift1' : 'requiredHeadcounts.shift2';
     
-    setDoc(reqRef, { [fieldToUpdate]: newHeadcount }, { merge: true })
+    updateDoc(reqRef, { [fieldToUpdate]: newHeadcount })
         .catch(serverError => {
             toast({ variant: 'destructive', title: 'Update Failed', description: 'Could not save requirement change.' });
             const permissionError = new FirestorePermissionError({ path: reqRef.path, operation: 'update', requestResourceData: { [fieldToUpdate]: newHeadcount } });
@@ -222,11 +222,11 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
         const scheduleRef = doc(firestore, 'schedules', schedule.id);
         const year = schedule.id.split('-')[1]; // Schedule ID is "week-YYYY-WW"
         
-        // 1. READ PHASE: Get the previously saved version of this week's schedule
+        // 1. READ PHASE
         const persistedScheduleDoc = await transaction.get(scheduleRef);
         const persistedSchedule = persistedScheduleDoc.data() as Schedule | undefined;
   
-        // Calculate shift counts from the OLD schedule state
+        // Calculate shift counts from the OLD schedule state.
         const oldWeeklyCounts: Record<string, { first: number; second: number }> = {};
         if (persistedSchedule?.assignments) {
           Object.values(persistedSchedule.assignments).flat().forEach(assignment => {
@@ -238,7 +238,7 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
           });
         }
         
-        // Calculate shift counts from the NEW schedule state (the one being published)
+        // Calculate shift counts from the NEW schedule state.
         const newWeeklyCounts: Record<string, { first: number; second: number }> = {};
         if (schedule.assignments) {
           Object.values(schedule.assignments).flat().forEach(assignment => {
@@ -257,17 +257,15 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
             return;
         }
 
-        // READ PHASE: Get the current personnel documents for everyone involved
         const personnelRefs = allInvolvedIds.map(id => doc(firestore, 'personnel', id));
         const personnelDocs = await Promise.all(personnelRefs.map(ref => transaction.get(ref)));
-        const personnelDataMap = new Map(personnelDocs.map(d => [d.id, d.data() as Personnel]));
         
         // 2. WRITE PHASE
-        allInvolvedIds.forEach(personId => {
-          const personData = personnelDataMap.get(personId);
-          const personRef = doc(firestore, 'personnel', personId);
-  
-          if (personData) {
+        personnelDocs.forEach((personDoc) => {
+            if (!personDoc.exists()) return;
+            const personData = personDoc.data() as Personnel;
+            const personId = personData.id;
+            
             const currentYearCounts = personData.shiftCounts?.[year] || { first: 0, second: 0 };
             
             const oldFirst = oldWeeklyCounts[personId]?.first || 0;
@@ -275,21 +273,22 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
             
             const newFirst = newWeeklyCounts[personId]?.first || 0;
             const newSecond = newWeeklyCounts[personId]?.second || 0;
-            
-            // IDEMPOTENT UPDATE: New Total = Current Total - Old Contribution + New Contribution
+
             const finalFirst = (currentYearCounts.first - oldFirst) + newFirst;
             const finalSecond = (currentYearCounts.second - oldSecond) + newSecond;
   
-            // Use dot notation to update nested fields in the map
-            transaction.update(personRef, {
+            transaction.update(personDoc.ref, {
               [`shiftCounts.${year}.first`]: finalFirst < 0 ? 0 : finalFirst,
               [`shiftCounts.${year}.second`]: finalSecond < 0 ? 0 : finalSecond,
             });
-          }
         });
   
         // Finally, update the schedule itself with the new assignments and published status
-        transaction.set(scheduleRef, { ...schedule, isPublished: true }, { merge: true });
+        if (persistedScheduleDoc.exists()) {
+          transaction.update(scheduleRef, { assignments: schedule.assignments, isPublished: true });
+        } else {
+          transaction.set(scheduleRef, { ...schedule, isPublished: true });
+        }
       });
   
       toast({ title: 'Schedule Published', description: 'Personnel history has been updated correctly.' });
@@ -302,7 +301,7 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
         description: error.message || "An error occurred while updating history.",
       });
       const permissionError = new FirestorePermissionError({
-        path: `transaction-publish`,
+        path: `schedules/${schedule.id}`,
         operation: 'write',
       });
       errorEmitter.emit('permission-error', permissionError);
