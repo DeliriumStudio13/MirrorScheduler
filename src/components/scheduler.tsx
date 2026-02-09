@@ -10,7 +10,7 @@ import AppHeader from '@/components/header';
 import PersonnelPool from './personnel-pool';
 import WeeklyGrid from './weekly-grid';
 import { useFirestore, errorEmitter, FirestorePermissionError } from '@/firebase';
-import { doc, updateDoc, runTransaction } from 'firebase/firestore';
+import { doc, updateDoc, writeBatch, increment } from 'firebase/firestore';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -244,52 +244,40 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
       return;
     }
   
+    const batch = writeBatch(firestore);
+
+    // Queue up personnel updates using server-side increments
+    Object.entries(weeklyShiftCounts).forEach(([personId, counts]) => {
+        if (counts.first > 0 || counts.second > 0) {
+            const personRef = doc(firestore, 'personnel', personId);
+            batch.update(personRef, {
+                'shiftCounts.first': increment(counts.first),
+                'shiftCounts.second': increment(counts.second)
+            });
+        }
+    });
+
+    // Queue up the schedule update
+    const scheduleRef = doc(firestore, 'schedules', schedule.id);
+    batch.update(scheduleRef, {
+        isPublished: true,
+        publishedAt: Date.now(),
+    });
+
     try {
-      // Use a transaction to guarantee an atomic read-modify-write.
-      await runTransaction(firestore, async (transaction) => {
-        const personIds = Object.keys(weeklyShiftCounts);
-        
-        // Read all the personnel documents within the transaction first.
-        const personDocsPromises = personIds.map(id => 
-          transaction.get(doc(firestore, 'personnel', id))
-        );
-        const personDocs = await Promise.all(personDocsPromises);
-
-        // Now, perform the updates.
-        personDocs.forEach((personDoc, index) => {
-          const personId = personIds[index];
-          if (!personDoc.exists()) {
-            throw `Document for personnel ${personId} does not exist.`;
-          }
-          
-          const personRef = personDoc.ref;
-          const currentData = personDoc.data() as Personnel;
-          const oldCounts = currentData.shiftCounts || { first: 0, second: 0 };
-          const weeklyCounts = weeklyShiftCounts[personId];
-          
-          const newFirst = (oldCounts.first || 0) + weeklyCounts.first;
-          const newSecond = (oldCounts.second || 0) + weeklyCounts.second;
-
-          transaction.update(personRef, { 
-            shiftCounts: { first: newFirst, second: newSecond } 
-          });
-        });
-  
-        // Finally, mark the schedule as published.
-        const scheduleRef = doc(firestore, 'schedules', schedule.id);
-        transaction.update(scheduleRef, {
-          isPublished: true,
-          publishedAt: Date.now(),
-        });
-      });
-  
-      toast({ title: 'Schedule Published', description: 'Personnel history has been updated.' });
-  
+        await batch.commit();
+        toast({ title: 'Schedule Published', description: 'Personnel history has been updated.' });
     } catch (error) {
-      console.error("Publishing failed:", error);
-      toast({ variant: 'destructive', title: 'Publish Failed', description: String(error) || 'An error occurred while updating history.' });
+        console.error("Publishing failed:", error);
+        toast({ variant: 'destructive', title: 'Publish Failed', description: 'An error occurred while updating history.' });
+        // The batch commit is atomic, but we can still create a generic error for the LLM
+        const permissionError = new FirestorePermissionError({
+            path: 'batch-write-publish',
+            operation: 'write',
+        });
+        errorEmitter.emit('permission-error', permissionError);
     } finally {
-      setIsPublishing(false);
+        setIsPublishing(false);
     }
   };
   

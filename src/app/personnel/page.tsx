@@ -1,23 +1,23 @@
+
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { useCollection, useFirestore, useUser, useMemoFirebase, errorEmitter, FirestorePermissionError } from '@/firebase';
 import { collection, query, orderBy, doc, setDoc, deleteDoc } from 'firebase/firestore';
 import type { Personnel, Skill } from '@/lib/types';
-import { Loader2, PlusCircle, Edit, Trash2 } from 'lucide-react';
+import { useToast } from '@/hooks/use-toast';
+
 import AppHeader from '@/components/header';
-import { PersonnelForm } from '@/components/personnel-form';
+import { Loader2, PlusCircle, Edit, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { Input } from '@/components/ui/input';
-import { useRouter } from 'next/navigation';
-import { useEffect } from 'react';
-import { useToast } from '@/hooks/use-toast';
-
+import { PersonnelForm } from '@/components/personnel-form';
 
 export default function PersonnelPage() {
   const { user, isUserLoading } = useUser();
@@ -57,6 +57,7 @@ export default function PersonnelPage() {
   };
 
   const handleDelete = (personId: string) => {
+    if (!firestore) return;
     const docRef = doc(firestore, 'personnel', personId);
     deleteDoc(docRef).catch((serverError) => {
       const permissionError = new FirestorePermissionError({ path: docRef.path, operation: 'delete' });
@@ -66,6 +67,7 @@ export default function PersonnelPage() {
   };
 
   const handleFieldChange = (person: Personnel, field: 'isActive' | 'shifts', value: boolean | number) => {
+    if (!firestore) return;
     const docRef = doc(firestore, 'personnel', person.id);
     const updatedData = { [field]: value };
     setDoc(docRef, updatedData, { merge: true }).catch((serverError) => {
@@ -76,7 +78,7 @@ export default function PersonnelPage() {
 
   const isLoading = isUserLoading || isLoadingPersonnel || isLoadingSkills;
 
-  if (isLoading || !personnel || !skills || !user) {
+  if (isLoading || !user) {
     return (
       <div className="flex h-screen w-full flex-col">
         <AppHeader />
@@ -107,7 +109,7 @@ export default function PersonnelPage() {
               <DialogHeader>
                 <DialogTitle>{editingPerson ? 'Edit Personnel' : 'Add New Personnel'}</DialogTitle>
               </DialogHeader>
-              <PersonnelForm person={editingPerson} skills={skills} onClose={handleDialogClose} />
+              <PersonnelForm person={editingPerson} skills={skills || []} onClose={handleDialogClose} />
             </DialogContent>
           </Dialog>
         </div>
@@ -125,7 +127,7 @@ export default function PersonnelPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {personnel.map((person) => (
+              {(personnel || []).map((person) => (
                 <TableRow key={person.id}>
                   <TableCell className="font-medium">{person.name}</TableCell>
                   <TableCell>
