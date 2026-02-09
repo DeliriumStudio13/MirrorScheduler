@@ -18,7 +18,6 @@ export default function HistoryPage() {
   const firestore = useFirestore();
   const router = useRouter();
 
-  // State to manage the end date of the 3-week view
   const [endDate, setEndDate] = useState(new Date());
 
   useEffect(() => {
@@ -27,27 +26,23 @@ export default function HistoryPage() {
     }
   }, [user, isUserLoading, router]);
 
-  // Fetch personnel data
   const personnelQuery = useMemoFirebase(() => {
     if (!firestore || !user) return null;
     return query(collection(firestore, 'personnel'), orderBy('name'));
   }, [firestore, user]);
   const { data: personnel, isLoading: isLoadingPersonnel } = useCollection<Personnel>(personnelQuery);
 
-  // Fetch all schedules
   const schedulesQuery = useMemoFirebase(() => {
     if (!firestore || !user) return null;
     return collection(firestore, 'schedules');
   }, [firestore, user]);
   const { data: schedules, isLoading: isLoadingSchedules } = useCollection<Schedule>(schedulesQuery);
   
-  // Memoize schedules map for quick lookup
   const schedulesMap = useMemo(() => {
     if (!schedules) return new Map<string, Schedule>();
     return new Map(schedules.map(s => [s.id, s]));
   }, [schedules]);
 
-  // Generate the headers for the 3 weeks to display
   const weekHeaders = useMemo(() => {
     const headers = [];
     for (let i = 2; i >= 0; i--) {
@@ -64,7 +59,7 @@ export default function HistoryPage() {
 
   const getShiftTypesForWeek = (personId: string, scheduleId: string): string => {
     const schedule = schedulesMap.get(scheduleId);
-    if (!schedule || !schedule.assignments) return '—';
+    if (!schedule || !schedule.assignments || !schedule.isPublished) return '—';
 
     const shiftTypes = new Set<number>();
     Object.values(schedule.assignments).flat().forEach(assignment => {
