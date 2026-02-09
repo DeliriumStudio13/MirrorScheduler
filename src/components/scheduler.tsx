@@ -10,7 +10,7 @@ import AppHeader from '@/components/header';
 import PersonnelPool from './personnel-pool';
 import WeeklyGrid from './weekly-grid';
 import { useFirestore, errorEmitter, FirestorePermissionError } from '@/firebase';
-import { doc, updateDoc, runTransaction, increment } from 'firebase/firestore';
+import { doc, updateDoc, writeBatch, increment } from 'firebase/firestore';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -245,31 +245,32 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
     }
   
     try {
-      await runTransaction(firestore, async (transaction) => {
-        const personIds = Object.keys(weeklyShiftCounts);
-  
-        // Perform atomic increments for each person. This is safer than read-modify-write.
-        for (const personId of personIds) {
-          const personRef = doc(firestore, 'personnel', personId);
-          const weeklyCounts = weeklyShiftCounts[personId];
-          
-          if (!weeklyCounts || (weeklyCounts.first === 0 && weeklyCounts.second === 0)) {
-            continue;
-          }
+      // Use a write batch for an atomic update.
+      const batch = writeBatch(firestore);
 
-          transaction.update(personRef, {
-            'shiftCounts.first': increment(weeklyCounts.first || 0),
-            'shiftCounts.second': increment(weeklyCounts.second || 0)
+      // Update shiftCounts for each person using increment.
+      const personIds = Object.keys(weeklyShiftCounts);
+      for (const personId of personIds) {
+        const personRef = doc(firestore, 'personnel', personId);
+        const weeklyCounts = weeklyShiftCounts[personId];
+        
+        if (weeklyCounts && (weeklyCounts.first > 0 || weeklyCounts.second > 0)) {
+          batch.update(personRef, {
+            'shiftCounts.first': increment(weeklyCounts.first),
+            'shiftCounts.second': increment(weeklyCounts.second)
           });
         }
+      }
   
-        // Finally, mark the schedule as published
-        const scheduleRef = doc(firestore, 'schedules', schedule.id);
-        transaction.update(scheduleRef, {
-          isPublished: true,
-          publishedAt: Date.now(),
-        });
+      // Finally, mark the schedule as published.
+      const scheduleRef = doc(firestore, 'schedules', schedule.id);
+      batch.update(scheduleRef, {
+        isPublished: true,
+        publishedAt: Date.now(),
       });
+
+      // Commit the batch.
+      await batch.commit();
   
       toast({ title: 'Schedule Published', description: 'Personnel history has been updated.' });
   
@@ -277,7 +278,7 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
       console.error("Publishing failed:", error);
       toast({ variant: 'destructive', title: 'Publish Failed', description: 'An error occurred while updating history.' });
       const permissionError = new FirestorePermissionError({
-        path: 'transaction-publish-schedule',
+        path: 'batch-publish-schedule',
         operation: 'write',
       });
       errorEmitter.emit('permission-error', permissionError);
