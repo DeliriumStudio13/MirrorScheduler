@@ -1,3 +1,4 @@
+
 'use client';
 
 import { useState, useMemo, useCallback, DragEvent } from 'react';
@@ -9,7 +10,7 @@ import AppHeader from '@/components/header';
 import PersonnelPool from './personnel-pool';
 import WeeklyGrid from './weekly-grid';
 import { useFirestore, errorEmitter, FirestorePermissionError } from '@/firebase';
-import { doc, updateDoc, writeBatch, increment } from 'firebase/firestore';
+import { doc, updateDoc, writeBatch, increment, setDoc } from 'firebase/firestore';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -213,15 +214,6 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
       return;
     }
 
-    if (schedule.isPublished) {
-      toast({
-          title: 'Already Published',
-          description: 'This week\'s schedule has already been published.',
-          variant: 'destructive'
-      });
-      return;
-    }
-    
     setIsPublishing(true);
     
     try {
@@ -253,6 +245,7 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
       });
 
       const scheduleRef = doc(firestore, 'schedules', schedule.id);
+      // Use set with merge to create the doc if it doesn't exist
       batch.set(scheduleRef, { isPublished: true }, { merge: true });
       
       await batch.commit();
@@ -261,16 +254,16 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
 
     } catch (error: any) {
       console.error("Publishing failed:", error);
+      const permissionError = new FirestorePermissionError({
+        path: `schedules/${schedule.id}`,
+        operation: 'write',
+      });
+      errorEmitter.emit('permission-error', permissionError);
       toast({
         variant: "destructive",
         title: "Publish Failed",
         description: error.message || "An error occurred while updating history.",
       });
-      const permissionError = new FirestorePermissionError({
-        path: 'batch-publish-operation',
-        operation: 'write',
-      });
-      errorEmitter.emit('permission-error', permissionError);
     } finally {
       setIsPublishing(false);
     }
