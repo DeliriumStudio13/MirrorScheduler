@@ -218,8 +218,10 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
     
     try {
       await runTransaction(firestore, async (transaction) => {
+        // --- Step 1: All Reads ---
+        
+        // Calculate which personnel worked this week and their shift types.
         const weeklyShiftCounts: Record<string, { first: number; second: number }> = {};
-  
         if (schedule.assignments) {
           Object.values(schedule.assignments).flat().forEach(assignment => {
             const personId = assignment.personnelId;
@@ -233,16 +235,28 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
             }
           });
         }
-  
-        for (const personId of Object.keys(weeklyShiftCounts)) {
-          const personRef = doc(firestore, 'personnel', personId);
-          const personDoc = await transaction.get(personRef);
-  
+        
+        const personIdsToUpdate = Object.keys(weeklyShiftCounts);
+        if (personIdsToUpdate.length === 0) {
+            // No assignments, just mark as published and exit.
+            transaction.set(scheduleRef, { isPublished: true }, { merge: true });
+            return;
+        }
+
+        // Create references and perform all personnel reads.
+        const personRefs = personIdsToUpdate.map(id => doc(firestore, 'personnel', id));
+        const personDocs = await Promise.all(personRefs.map(ref => transaction.get(ref)));
+
+        // --- Step 2: All Writes ---
+
+        // Iterate through the fetched documents and queue up the updates.
+        personDocs.forEach((personDoc, index) => {
+          const personId = personIdsToUpdate[index];
           if (!personDoc.exists()) {
             console.warn(`Personnel with ID ${personId} not found during publish. Skipping.`);
-            continue;
+            return; // a forEach 'continue'
           }
-  
+
           const oldData = personDoc.data();
           const oldCounts = oldData.shiftCounts || { first: 0, second: 0 };
           const weekCounts = weeklyShiftCounts[personId];
@@ -252,10 +266,11 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
             second: (oldCounts.second || 0) + (weekCounts.second || 0),
           };
           
-          transaction.update(personRef, { shiftCounts: newCounts });
-        }
+          transaction.update(personDoc.ref, { shiftCounts: newCounts });
+        });
   
-        transaction.set(scheduleRef, { id: schedule.id, isPublished: true }, { merge: true });
+        // Finally, queue the write for the schedule document itself.
+        transaction.set(scheduleRef, { isPublished: true }, { merge: true });
       });
   
       toast({ title: 'Schedule Published', description: 'Personnel history has been updated.' });
