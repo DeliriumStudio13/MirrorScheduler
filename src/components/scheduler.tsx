@@ -10,7 +10,7 @@ import AppHeader from '@/components/header';
 import PersonnelPool from './personnel-pool';
 import WeeklyGrid from './weekly-grid';
 import { useFirestore, errorEmitter, FirestorePermissionError } from '@/firebase';
-import { doc, updateDoc, runTransaction } from 'firebase/firestore';
+import { doc, updateDoc, runTransaction, increment } from 'firebase/firestore';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -246,30 +246,21 @@ export default function Scheduler({ machines, personnel, schedule, onAssignmentC
   
     try {
       await runTransaction(firestore, async (transaction) => {
-        const personnelToUpdate = new Map<string, { ref: any; data: Personnel }>();
         const personIds = Object.keys(weeklyShiftCounts);
   
-        // Read all personnel docs we need to modify first
+        // Perform atomic increments for each person. This is safer than read-modify-write.
         for (const personId of personIds) {
           const personRef = doc(firestore, 'personnel', personId);
-          const personDoc = await transaction.get(personRef);
-          if (!personDoc.exists()) {
-            throw new Error(`Personnel document with ID ${personId} not found.`);
+          const weeklyCounts = weeklyShiftCounts[personId];
+          
+          if (!weeklyCounts || (weeklyCounts.first === 0 && weeklyCounts.second === 0)) {
+            continue;
           }
-          personnelToUpdate.set(personId, { ref: personRef, data: personDoc.data() as Personnel });
-        }
-  
-        // Now perform the updates based on the read data
-        for (const personId of personIds) {
-          const { ref, data } = personnelToUpdate.get(personId)!;
-          
-          const newShiftCounts = {
-            first: (data.shiftCounts?.first || 0) + (weeklyShiftCounts[personId]?.first || 0),
-            second: (data.shiftCounts?.second || 0) + (weeklyShiftCounts[personId]?.second || 0),
-          };
-          
-          // Update the entire shiftCounts object for atomicity
-          transaction.update(ref, { shiftCounts: newShiftCounts });
+
+          transaction.update(personRef, {
+            'shiftCounts.first': increment(weeklyCounts.first || 0),
+            'shiftCounts.second': increment(weeklyCounts.second || 0)
+          });
         }
   
         // Finally, mark the schedule as published
